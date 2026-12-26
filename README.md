@@ -1,4 +1,4 @@
-# ClaudeGuard 0.1.3
+# ClaudeGuard 0.1.4
 
 Windows 托盘网络出口守护 + 上传文件元数据清理器。
 
@@ -46,7 +46,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 python tests\test_sanitizer.py
 ```
 
-0.1.3 的 `ClaudeGuard.exe` **未做代码签名**。文件版本信息中的 CompanyName 为 `Ap0LoG1zE`；这些元数据不是身份验证。首次运行从网络下载的 exe 时，Windows SmartScreen 可能提示“已保护你的电脑”——选“更多信息 → 仍要运行”。这与需要管理员权限的 UAC 提示是两回事。
+0.1.4 的 `ClaudeGuard.exe` 用本地自签名证书（`CN=Ap0LoG1zE`）签名，公钥在 `signing\Ap0LoG1zE-CodeSigning.cer`。自签名只证明“同一把本机私钥签的”，不是可信发行身份；其他电脑默认不信任，SmartScreen 仍可能提示（微软文档：自签名与未签名的 SmartScreen 行为相同）。
 
 ## 注意
 
