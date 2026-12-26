@@ -1,0 +1,79 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Web.Script.Serialization;
+
+namespace ClaudeGuard
+{
+    public class GuardConfig
+    {
+        public string localProxyHost = "127.0.0.1";
+        public int localProxyPort = 7897;
+        public bool requireTun = true;
+        public string tunAdapterName = "Meta";
+        public bool requireSystemProxy = false;
+        public int pollIntervalMs = 1500;
+        public int requestTimeoutMs = 4000;
+        public int overallTimeoutMs = 5000;
+        public List<string> allowedCountries = new List<string> { "US" };
+        public List<string> allowedRegions = new List<string> { "Oregon" };
+        public List<string> egressEndpoints = new List<string> { "https://ipinfo.io/json", "https://api.ip.sb/geoip" };
+        public bool blockNodeRuntime = true;
+        public bool blockEdge = true;
+        public List<string> extraTargets = new List<string>();
+        public bool expectedTimeZoneCheck = true;
+        public string expectedTimeZoneId = "Pacific Standard Time";
+        public bool autoFixTimeZone = true;
+        public bool forbidGlobalIPv6 = true;
+        public bool failClosedOnStart = true;
+        public string pythonExe = "";
+        public string sanitizerScript = "";
+        public int inboxPollMs = 2000;
+
+        public static GuardConfig Load(string path)
+        {
+            if (!File.Exists(path)) return new GuardConfig();
+            string json = File.ReadAllText(path, Encoding.UTF8);
+            GuardConfig cfg = new JavaScriptSerializer().Deserialize<GuardConfig>(json);
+            if (cfg == null) cfg = new GuardConfig();
+            if (cfg.allowedCountries == null) cfg.allowedCountries = new List<string>();
+            if (cfg.allowedRegions == null) cfg.allowedRegions = new List<string>();
+            if (cfg.egressEndpoints == null || cfg.egressEndpoints.Count == 0)
+                cfg.egressEndpoints = new List<string> { "https://ipinfo.io/json" };
+            if (cfg.extraTargets == null) cfg.extraTargets = new List<string>();
+            if (cfg.pollIntervalMs < 250) cfg.pollIntervalMs = 250;
+            if (cfg.requestTimeoutMs < 1000) cfg.requestTimeoutMs = 1000;
+            if (cfg.overallTimeoutMs < cfg.requestTimeoutMs) cfg.overallTimeoutMs = cfg.requestTimeoutMs + 500;
+            return cfg;
+        }
+    }
+
+    public static class GuardPaths
+    {
+        public static string AppData
+        {
+            get
+            {
+                string over = Environment.GetEnvironmentVariable("CLAUDEGUARD_RUNTIME");
+                if (!string.IsNullOrWhiteSpace(over)) { Directory.CreateDirectory(over); return over; }
+                string p = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "runtime"));
+                Directory.CreateDirectory(p);
+                return p;
+            }
+        }
+        public static string DefaultConfig { get { return Path.Combine(AppData, "config.json"); } }
+        public static string StatusFile { get { return Path.Combine(AppData, "status.json"); } }
+        public static string RuleState { get { return Path.Combine(AppData, "blocked-rules.txt"); } }
+        public static string LogFile { get { return Path.Combine(AppData, "logs", "guard-" + DateTime.Now.ToString("yyyyMMdd") + ".log"); } }
+        public static string UserData
+        {
+            get
+            {
+                string p = Path.Combine(AppData, "uploads");
+                Directory.CreateDirectory(p);
+                return p;
+            }
+        }
+    }
+}

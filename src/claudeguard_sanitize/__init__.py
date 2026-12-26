@@ -1,0 +1,1 @@
+"""ClaudeGuard metadata sanitizer package."""
