@@ -25,8 +25,6 @@ disable-model-invocation: true
 - WebRTC：`Default\Preferences` 中 `webrtc.ip_handling_policy=disable_non_proxied_udp`、`multiple_routes_enabled=false`、`nonproxied_udp_enabled=false`。
 - 改 Edge 前关闭 Edge 并备份 `Local State`/`Preferences`。
 - 浏览器实测 `navigator.languages`、`Intl.DateTimeFormat().resolvedOptions().locale/timeZone` 和 `Date.getTimezoneOffset()`。
-- WebRTC 用 browserleaks 的 WebRTC 页确认没有公网/本地地址泄漏；只改偏好不等于已实测。
-- DNS 泄漏：不要用国内公共 DNS 解析 Claude 域名；确认 Clash/TUN 的 DNS 也走代理，浏览器和直走 TUN 的 CLI/Node 分别跑 dnsleaktest。Node/CLI 默认不读 Windows 系统代理，必要时把 `HTTPS_PROXY`/`HTTP_PROXY` 设为 `http://$proxyHost:$proxyPort`。
 
 ## 3. Clash：地址、端口和分流
 
@@ -38,8 +36,6 @@ disable-model-invocation: true
   - `DOMAIN-KEYWORD,claude`、`DOMAIN-KEYWORD,anthropic`
   - 组内无 DIRECT；如果 `MATCH` 走 `PROXY`，当前 PROXY 节点也要属于目标地区。
 - 保存后重启/重载 Clash。通过控制管道读 `/rules` 和 `/connections`，确认 `claude.ai`、`api.anthropic.com` 命中目标规则且 `chains` 是目标地区节点。
-- Clash 的 `allow-lan` 设 `false`，代理只监听 127.0.0.1，不要暴露到局域网。
-- 登录、订阅、支付流程中不要切换节点或地区；一个账号固定同一出口地区。
 
 ## 4. ClaudeGuard 配置
 
@@ -65,9 +61,3 @@ disable-model-invocation: true
 - Guard：`state=protected`（允许 `protected_unverified`）、`healthy=true`、`blocked=false`、`admin=true`、`direct_lock=true`。首次验证前会短暂是 `state=checking`。
 - `Get-NetFirewallRule -DisplayName 'ClaudeGuard-*' | select Direction`：常驻 `ClaudeGuard-Lock-*` 应为 Outbound Block；存在临时规则时也必须是 Outbound。
 - 需要查细节：README、发布包里的说明和 `references/commands.md`。
-
-## 6. 环境干净
-
-- 给 Claude 单独一个 Edge Profile，不和日常中文账号/扩展混用；少装扩展，非必要不同步。
-- Guard 的出口 `healthy` 不等于全链路干净：DNS、WebRTC、IPv6 要分别测。`status.json` 和 guard 日志会记录完整出口 IP，发给别人前先脱敏。
-- 上传走 Guard 的 cleaned 目录（托盘的文件/文件夹清理或 inbox）；共享目录里的原文件不经过元数据清理器。

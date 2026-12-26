@@ -77,7 +77,6 @@
 - 这是**用户态看门狗**，不是内核级 kill switch。阻断已确认异常后每 250ms 巡检一次并暂停新启动的受保护进程，仍可能存在短暂时间窗。
 - 本地防火墙不拦 loopback，所以临时阻断会同时暂停受保护进程；常驻锁特意保留本地代理的 loopback 访问。
 - 出口探测默认 fail-closed；改成 `blockOnUnverifiedEgress=false` 后，验证超时只记 warning。
-- Guard 的出口健康不等于全链路干净：DNS、WebRTC、IPv6 仍要分别自测；`status.json` 和 guard 日志会记录完整出口 IP，发给别人前先脱敏。环境干净清单见 [claude-local-env](skills/claude-local-env/SKILL.md)。
 - Fingerprint 面板是对 FuckClaude CN 权重表的静态复刻，只报告，不参与阻断，也不是网页实测。
 - 不防提示词注入，不做 DLP；不能改变服务条款里的地区限制，也不能保证账号不被封。
 - 元数据清理只改已识别的可安全移除字段，不改正文，不防恶意文件；上传前仍请确认内容。
