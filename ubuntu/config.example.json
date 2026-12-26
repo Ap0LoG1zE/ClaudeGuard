@@ -1,7 +1,24 @@
 {
   "proxy_port": 7897,
   "tun": "Mihomo",
+  "require_system_proxy": false,
+  "forbid_global_ipv6": true,
   "allowed_countries": [],
+  "allowed_regions": [],
+  "check_tun_egress": true,
+  "endpoints": ["https://ipwho.is/", "https://api.ip.sb/geoip", "https://www.cloudflare.com/cdn-cgi/trace"],
   "system_timezone": "",
-  "check_seconds": 30
+  "auto_fix_timezone": false,
+  "poll_seconds": 1.5,
+  "check_seconds": 30,
+  "request_timeout": 4,
+  "overall_timeout": 10,
+  "block_unverified": true,
+  "freeze_sessions": true,
+  "watch_claude": false,
+  "watch_edge": false,
+  "watch_node": false,
+  "extra_targets": [],
+  "inbox_seconds": 2,
+  "allow_unclean": false
 }

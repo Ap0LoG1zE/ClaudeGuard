@@ -10,7 +10,7 @@ mkdir -p "$base" "$cfg" "$apps" "$HOME/.local/bin"
 cc -Wall -Wextra -O2 restrict.c -o "$base/restrict"
 python3 -m venv "$base/venv"
 "$base/venv/bin/python" -m pip install --only-binary=:all: pypdf==7.4.2
-cp -r guard.py probe.py ../src/{sanitize_uploads.py,claudeguard_sanitize} ../LICENSE "$base/"
+cp -r config.example.json health.py supervisor.py guard.py probe.py ../src/{sanitize_uploads.py,claudeguard_sanitize} ../LICENSE "$base/"
 if [[ ! -e "$cfg/config.json" ]]; then cp config.example.json "$cfg/config.json"; fi
 cat > "$HOME/.local/bin/claude-guard" <<'EOF'
 #!/bin/bash
@@ -34,3 +34,9 @@ Categories=Utility;
 Terminal=false
 EOF
 done
+mkdir -p "$HOME/.config/systemd/user"
+cp claude-guard.service "$HOME/.config/systemd/user/"
+if [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ] && [ "$HOME" = "$(getent passwd "$(id -u)" | cut -d: -f6)" ]; then
+    systemctl --user daemon-reload
+    systemctl --user try-restart claude-guard.service
+fi

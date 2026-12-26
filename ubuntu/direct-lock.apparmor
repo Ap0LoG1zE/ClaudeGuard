@@ -1,0 +1,28 @@
+abi <abi/5.0>,
+include <tunables/global>
+
+# The Ubuntu desktop package has this profile name and attachment already.
+# Replace only a recognized stock profile, with an exact backup for rollback.
+profile claude-desktop /usr/lib/claude-desktop/claude-desktop flags=(attach_disconnected,mediate_deleted) {
+    userns,
+    file,
+    /** ix,
+    signal,
+    ptrace,
+    dbus,
+    unix,
+    network netlink,
+    network (create, bind, listen, shutdown, getattr, setattr, getopt, setopt, send, receive, accept) inet stream,
+    network connect inet stream peer=(ip=127.0.0.1),
+}
+profile claudeguard-code /home/*/.local/share/claude/versions/* flags=(attach_disconnected,mediate_deleted) {
+    file,
+    /** ix,
+    signal,
+    ptrace,
+    dbus,
+    unix,
+    network netlink,
+    network (create, bind, listen, shutdown, getattr, setattr, getopt, setopt, send, receive, accept) inet stream,
+    network connect inet stream peer=(ip=127.0.0.1),
+}

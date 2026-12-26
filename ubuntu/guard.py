@@ -8,11 +8,12 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
-CONFIG = Path.home() / ".config/claude-guard/config.json"
-LOCAL = "127.0.0.1"
+from health import LOCAL, ROOT, load, status, verify, write
+from supervisor import UNIT, ctl, monitor, ready, supervise
+
 PORT = 17897
 PROXY = f"http://{LOCAL}:{PORT}"
 
@@ -72,75 +73,6 @@ class Gate:
             await relay(reader, writer, lambda: aio.open_connection(LOCAL, self.port))
         finally:
             self.sessions.remove(task)
-
-
-def local_check(config):
-    tun = config["tun"]
-    if tun:
-        flags = Path("/sys/class/net") / tun / "flags"
-        if not flags.exists() or not int(flags.read_text(), 16) & 1:
-            raise RuntimeError(f"隧道未开启 {tun}")
-    zone = config["system_timezone"]
-    if (
-        zone
-        and Path("/etc/localtime").resolve()
-        != (Path("/usr/share/zoneinfo") / zone).resolve()
-    ):
-        raise RuntimeError("系统时区与配置不符")
-
-
-async def verify(config, remote=True):
-    local_check(config)
-    port = config["proxy_port"]
-    if not remote:
-        _, writer = await aio.wait_for(aio.open_connection(LOCAL, port), 1)
-        writer.close()
-        return
-    proc = await aio.create_subprocess_exec(
-        "curl",
-        "-q",
-        "-fsS",
-        "--max-time",
-        "8",
-        "--noproxy",
-        "",
-        "--proxy",
-        f"http://{LOCAL}:{port}",
-        "https://www.cloudflare.com/cdn-cgi/trace",
-        stdout=aio.subprocess.PIPE,
-    )
-    data, _ = await proc.communicate()
-    country = dict(
-        line.split("=", 1) for line in data.decode().splitlines() if "=" in line
-    ).get("loc")
-    if proc.returncode or not country or len(country) != 2:
-        raise RuntimeError("无法验证出口")
-    allowed = config["allowed_countries"]
-    if allowed and country not in allowed:
-        raise RuntimeError(f"出口 {country} 不在允许列表")
-    local_check(config)
-    return country
-
-
-async def monitor(config, gate):
-    deadline = time.monotonic() + config["check_seconds"]
-    while True:
-        await aio.sleep(1.5)
-        try:
-            remote = not gate.enabled or time.monotonic() >= deadline
-            if remote:
-                country = await verify(config)
-                deadline = time.monotonic() + config["check_seconds"]
-                if not gate.enabled:
-                    gate.switch(True)
-                    report(f"已恢复代理连接，出口 {country}")
-            else:
-                await verify(config, False)
-        except (OSError, RuntimeError, ValueError) as exc:
-            if gate.enabled:
-                gate.switch(False)
-                report(f"已切断代理连接，等待恢复。{exc}")
-            await aio.sleep(3)
 
 
 async def inside(path, command):
@@ -203,8 +135,18 @@ async def launch(config, command, desktop=False):
             env = None
         async with server:
             gate.switch(True)
-            proc = await aio.create_subprocess_exec(*args, env=env)
-            watch = aio.create_task(monitor(config, gate))
+            unit = "claudeguard-" + uuid.uuid4().hex + ".scope"
+            proc = await aio.create_subprocess_exec(
+                "systemd-run",
+                "--quiet",
+                "--user",
+                "--scope",
+                "--unit=" + unit,
+                "--",
+                *args,
+                env=env,
+            )
+            watch = aio.create_task(monitor(config, gate, unit))
             end = aio.create_task(proc.wait())
             try:
                 await aio.wait([watch, end], return_when=aio.FIRST_COMPLETED)
@@ -219,6 +161,7 @@ async def launch(config, command, desktop=False):
             finally:
                 gate.switch(False)
                 watch.cancel()
+                await aio.gather(watch, return_exceptions=True)
 
 
 def clean(paths):
@@ -266,29 +209,48 @@ async def main(mode="desktop", *args):
         return await inside(args[0], args[1:])
     if mode == "clean":
         return clean(args)
-    if mode not in ("check", "desktop", "code", "test"):
-        raise RuntimeError("用法 claude-guard [desktop|code|check|test|clean]")
-    config = json.loads(CONFIG.read_text())
-    if not isinstance(config["allowed_countries"], list) or not all(
-        isinstance(c, str) and len(c) == 2 and c.isalpha() and c.isupper()
-        for c in config["allowed_countries"]
-    ):
-        raise ValueError("allowed_countries 应为大写双字母国家代码列表")
-    if (
-        type(config["check_seconds"]) is not int
-        or not 5 <= config["check_seconds"] <= 3600
-    ):
-        raise ValueError("check_seconds 应为 5 至 3600 的整数")
-    if type(config["proxy_port"]) is not int or not 1 <= config["proxy_port"] <= 65535:
-        raise ValueError("proxy_port 无效")
-    country = await verify(config)
-    report(f"网络检查通过，出口 {country}")
-    if mode == "check":
+    if mode == "daemon":
+        try:
+            await supervise()
+        except aio.CancelledError:
+            pass
         return 0
+    if mode == "status":
+        print(json.dumps(status(), ensure_ascii=False, indent=2))
+        return 0
+    if mode == "refresh":
+        ctl("reload", UNIT)
+        return 0
+    if mode not in ("check", "desktop", "code", "test", "run"):
+        raise ValueError("未知命令")
+    config = load()
+    if mode == "check":
+        routes = await verify(config | {"auto_fix_timezone": False})
+        if args:
+            if len(args) != 2 or args[0] != "--out":
+                raise ValueError("check --out PATH")
+            write(Path(args[1]), routes)
+        report(
+            "网络检查通过 "
+            + str({k: v.get("country", "未验证") for k, v in routes.items()})
+        )
+        return 0
+    await ready()
     if mode == "desktop":
         if (Path.home() / ".config/Claude/SingletonSocket").exists():
             raise RuntimeError("请先完全退出正在运行的 Claude Desktop")
         command = ["claude-desktop", "--disable-setuid-sandbox"]
+        command.extend(
+            arg
+            for arg in args
+            if arg.startswith("claude://")
+            or Path(arg).is_file()
+            and not arg.startswith("-")
+        )
+    elif mode == "run":
+        if not args:
+            raise ValueError("run PROGRAM [ARGS]")
+        command = list(args)
     elif mode == "code":
         command = [
             shutil.which("claude") or str(Path.home() / ".local/bin/claude"),
@@ -303,7 +265,7 @@ async def main(mode="desktop", *args):
         if result:
             return result
         command.append("desktop")
-    return await launch(config, command, mode != "code")
+    return await launch(config, command, mode not in ("code", "run"))
 
 
 if __name__ == "__main__":
