@@ -9,6 +9,8 @@ disable-model-invocation: true
 
 先向用户确认：出口国家 `$egressCountry`、地区 `$egressRegion`、对应时区 `$expectedTz`、语言 `$expectedLocale`、Clash 地址和端口、TUN 网卡名、ClaudeGuard 的安装位置。配置值按现场读到的来。
 
+**地区统一**：出口 IP 所在国家/地区、Windows 时区、浏览器语言 / Intl locale、日期时间格式要指向同一个代理出口地区。`allowedCountries` / `allowedRegions`、`expectedTimeZoneId`、`$expectedLocale` 按现场出口填成一致（例：US/Oregon → `Pacific Standard Time` → `en-US`）；不要沿用主机旧值或示例值。Guard 是分开检查出口地区和时区的，不会从出口 IP 自动推导时区。时钟用 NTP 正常校时即可，一致性指时区和本地时间显示，不是把时钟拨到别的 UTC 时间。
+
 ## 1. 时区
 
 - 查 `Get-TimeZone`、`Get-Date -Format o`。把 `$expectedTz` 换成 Windows 时区 ID，管理员运行 `tzutil /s "<Windows 时区 ID>"`。

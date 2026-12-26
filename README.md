@@ -60,6 +60,8 @@
 
 `config.example.json` 里的 `7897`、`Meta`、`US`、`Oregon` 只是示例，不代表任何电脑都应使用这些值。
 
+这些值要按同一个代理出口地区来填：`allowedCountries` / `allowedRegions` 是代理出口所在国家/地区，`expectedTimeZoneId` 是该地区对应的 Windows 时区，浏览器语言 / Intl locale 和日期时间格式也要跟这个地区一致（例如美西：`Pacific Standard Time` + `en-US`）。Guard 是分别检查出口地区和时区的，**不会从出口 IP 自动推导时区**，两边要自己填一致。时钟保持正常的 NTP 校时即可；这里说的是时区和本地时间显示与出口地区一致，不是把钟拨成和服务器一样。
+
 常用命令：
 
 ```powershell
