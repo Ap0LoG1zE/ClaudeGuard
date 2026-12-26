@@ -64,6 +64,29 @@ namespace ClaudeGuard
 
         private Icon MakeIcon(Color color)
         {
+            try
+            {
+                Icon appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                if (appIcon != null)
+                {
+                    using (appIcon)
+                    using (Bitmap src = appIcon.ToBitmap())
+                    using (Bitmap iconBmp = new Bitmap(32, 32))
+                    {
+                        using (Graphics g = Graphics.FromImage(iconBmp))
+                        {
+                            g.SmoothingMode = SmoothingMode.AntiAlias;
+                            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            g.Clear(Color.Transparent);
+                            g.DrawImage(src, 0, 0, 32, 32);
+                            using (SolidBrush b = new SolidBrush(color)) g.FillEllipse(b, 20, 20, 12, 12);
+                            using (Pen p = new Pen(Color.White, 1.5f)) g.DrawEllipse(p, 20, 20, 12, 12);
+                        }
+                        return Icon.FromHandle(iconBmp.GetHicon());
+                    }
+                }
+            }
+            catch { }
             Bitmap bmp = new Bitmap(32, 32);
             using (Graphics g = Graphics.FromImage(bmp))
             {

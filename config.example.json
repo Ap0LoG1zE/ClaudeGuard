@@ -3,7 +3,7 @@
   "localProxyPort": 7897,
   "requireTun": true,
   "tunAdapterName": "Meta",
-  "requireSystemProxy": false,
+  "requireSystemProxy": true,
   "pollIntervalMs": 1500,
   "egressCheckIntervalMs": 30000,
   "requestTimeoutMs": 4000,
