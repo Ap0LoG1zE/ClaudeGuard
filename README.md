@@ -29,6 +29,8 @@
 
    首次会请求管理员权限（UAC）。等到托盘气泡提示环境正常，再自己打开 Claude Desktop。
 
+   桌面快捷方式通过系统自带的 Windows PowerShell 调用 `scripts\start_stack.ps1`，可以避开从资源管理器直接启动 exe 时反复出现的“打开文件 - 安全警告”。如果直接从资源管理器双击 `bin\ClaudeGuard.exe`，这个系统提示仍可能出现；它来自本机自签名证书没有 SmartScreen 信誉，不是证书过期，点“运行”即可。
+
 不用 Clash Verge 的，直接手动启动（需要管理员）：
 
 ```powershell

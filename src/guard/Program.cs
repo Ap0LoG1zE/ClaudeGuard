@@ -28,16 +28,6 @@ namespace ClaudeGuard
             {
                 try
                 {
-                    if (!Elevation.IsElevated())
-                    {
-                        System.Diagnostics.ProcessStartInfo elevated = new System.Diagnostics.ProcessStartInfo();
-                        elevated.FileName = Application.ExecutablePath;
-                        elevated.Arguments = "--start-stack";
-                        elevated.UseShellExecute = true;
-                        elevated.Verb = "runas";
-                        System.Diagnostics.Process.Start(elevated);
-                        return 0;
-                    }
                     string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
                     string script = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "scripts", "start_stack.ps1"));
                     if (!File.Exists(script))

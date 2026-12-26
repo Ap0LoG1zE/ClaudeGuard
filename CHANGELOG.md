@@ -2,6 +2,12 @@
 
 > 0.1.10 / 0.1.11 是 0.1.12 之前的中间构建（0.1.10 的防火墙方向有 bug，0.1.11 修正），未单独发布；其余版本对应 GitHub Releases。
 
+## 0.2.1
+
+- 启动链改回由系统自带的 Windows PowerShell 启动 `scripts\start_stack.ps1`，脚本内再以管理员身份重新运行自己。避免 0.1.20 的自提权流程对同一 exe 连续弹两次“打开文件 - 安全警告”。
+- `start_stack.ps1` 在管理员 PowerShell 中直接用 CreateProcess 启动 Guard，不再经过 ShellExecute。
+- 桌面快捷方式改为通过 `powershell.exe` 调用 `scripts\start_stack.ps1`，避免从资源管理器直接启动刚编译的 exe 时触发系统的“打开文件 - 安全警告”。（这是本机自签名证书没有 SmartScreen 信誉导致的系统提示，不是证书过期。）
+
 ## 0.2.0
 
 - 新增 `docs/TROUBLESHOOTING.md`：状态说明、常见 reasons、Clash 重复启动、DNS/时区回弹、清理器、直连锁与日志位置。

@@ -1,5 +1,14 @@
 ﻿param([int]$LauncherPid = 0)
 
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $isAdmin) {
+    $psExe = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $argLine = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $PSCommandPath + '"'
+    if ($LauncherPid -gt 0) { $argLine += ' -LauncherPid ' + $LauncherPid }
+    try { Start-Process -FilePath $psExe -Verb RunAs -ArgumentList $argLine | Out-Null } catch { exit 2 }
+    exit 0
+}
+
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $runtime = Join-Path $root 'runtime'
@@ -231,14 +240,12 @@ function Test-GuardHealthy([DateTime]$since) {
 }
 
 function Start-GuardElevated {
-    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-    if ($isAdmin) { Write-Log 'ClaudeGuard：以管理员启动' }
-    else { Write-Log 'ClaudeGuard：请求管理员权限（UAC 点是）' }
+    Write-Log 'ClaudeGuard：以管理员启动'
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $guardExe
     $psi.Arguments = '--tray --config "' + $cfgPath + '"'
-    if (-not $isAdmin) { $psi.Verb = 'runas' }
-    $psi.UseShellExecute = $true
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
     $psi.WindowStyle = 'Hidden'
     [void][System.Diagnostics.Process]::Start($psi)
 }
