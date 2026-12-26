@@ -4,6 +4,7 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace ClaudeGuard
 {
@@ -63,11 +64,39 @@ namespace ClaudeGuard
             uiTimer.Start();
         }
 
+        private static Icon LoadTrayGlyph()
+        {
+            string preferred = "ClaudeGuard.Resources.claude-tray-dark.ico";
+            try
+            {
+                object v = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 0);
+                int light = (v is int) ? (int)v : 0;
+                if (light != 0) preferred = "ClaudeGuard.Resources.claude-tray-light.ico";
+            }
+            catch { }
+            string[] names = preferred.IndexOf("-light.ico") >= 0
+                ? new string[] { preferred, "ClaudeGuard.Resources.claude-tray-dark.ico" }
+                : new string[] { preferred, "ClaudeGuard.Resources.claude-tray-light.ico" };
+            foreach (string name in names)
+            {
+                try
+                {
+                    using (Stream s = typeof(TrayContext).Assembly.GetManifestResourceStream(name))
+                    {
+                        if (s != null) return new Icon(s, 32, 32);
+                    }
+                }
+                catch { }
+            }
+            return null;
+        }
+
         private Icon MakeIcon(Color color)
         {
             try
             {
-                Icon appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                Icon appIcon = LoadTrayGlyph();
+                if (appIcon == null) appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
                 if (appIcon != null)
                 {
                     using (appIcon)

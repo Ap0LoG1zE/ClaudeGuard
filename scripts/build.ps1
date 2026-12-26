@@ -12,7 +12,15 @@ $sources = Get-ChildItem (Join-Path $root 'src\guard') -Filter *.cs | ForEach-Ob
 $icon = Join-Path $root 'assets\claude-white.ico'
 if (-not (Test-Path -LiteralPath $icon)) { throw 'assets\claude-white.ico not found' }
 $iconArg = '/win32icon:' + $icon
+$trayDark = Join-Path $root 'assets\claude-tray-dark.ico'
+$trayLight = Join-Path $root 'assets\claude-tray-light.ico'
+if (-not (Test-Path -LiteralPath $trayDark)) { throw 'assets\claude-tray-dark.ico not found' }
+if (-not (Test-Path -LiteralPath $trayLight)) { throw 'assets\claude-tray-light.ico not found' }
+$resourceArgs = @(
+    '/resource:' + $trayDark + ',ClaudeGuard.Resources.claude-tray-dark.ico',
+    '/resource:' + $trayLight + ',ClaudeGuard.Resources.claude-tray-light.ico'
+)
 
-& $csc /nologo /target:winexe /optimize+ /codepage:65001 "/out:$(Join-Path $bin 'ClaudeGuard.exe')" @refs @sources $iconArg
+& $csc /nologo /target:winexe /optimize+ /codepage:65001 "/out:$(Join-Path $bin 'ClaudeGuard.exe')" @refs @sources $iconArg @resourceArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Host 'Built bin\ClaudeGuard.exe'
