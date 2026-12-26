@@ -9,6 +9,8 @@ from supervisor import ERRORS, ctl, ready
 
 async def start():
     cfg = load()
+    if cfg["strict_node"]:
+        ctl("start", "claude-guard-node.service")
     try:
         await local(cfg)
     except ERRORS:

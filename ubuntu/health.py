@@ -9,6 +9,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from bridge import Gate, node_socket
+
 ROOT = Path(__file__).resolve().parent
 CONFIG = Path.home() / ".config/claude-guard/config.json"
 STATE = Path.home() / ".local/state/claude-guard"
@@ -43,6 +45,11 @@ def validate(values):
         for c in cfg["allowed_countries"]
     ):
         raise ValueError("使用大写双字母国家代码")
+    pin = cfg["strict_node"]
+    if pin and (len(pin) != 64 or not all(c in "0123456789abcdef" for c in pin)):
+        raise ValueError("strict_node 需要 64 位小写十六进制标识")
+    if pin and not cfg["block_unverified"]:
+        raise ValueError("严格模式必须阻断未验证出口")
     if "/" in cfg["tun"] or cfg["tun"] in (".", ".."):
         raise ValueError("无效接口名")
     if cfg["check_tun_egress"] and not cfg["tun"]:
@@ -147,7 +154,11 @@ def local_check(cfg):
 
 async def local(cfg):
     await aio.to_thread(local_check, cfg)
-    _, w = await aio.wait_for(aio.open_connection(LOCAL, cfg["proxy_port"]), 1)
+    if cfg.get("strict_node"):
+        connection = aio.open_unix_connection(node_socket(cfg["strict_node"]))
+    else:
+        connection = aio.open_connection(LOCAL, cfg["proxy_port"])
+    _, w = await aio.wait_for(connection, 1)
     w.close()
     await w.wait_closed()
 
@@ -185,6 +196,21 @@ def parse(data, cfg):
 
 
 async def probe(cfg, tun=False):
+    if tun or not cfg.get("strict_node"):
+        return await curl_probe(cfg, tun)
+    gate = Gate(None, cfg["strict_node"])
+    server = await aio.start_server(gate.accept, LOCAL, 0)
+    async with server:
+        gate.switch(True)
+        try:
+            return await curl_probe(
+                cfg | {"proxy_port": server.sockets[0].getsockname()[1]}, False
+            )
+        finally:
+            gate.switch(False)
+
+
+async def curl_probe(cfg, tun):
     for url in cfg["endpoints"]:
         route = (
             ["--proxy", "", "--noproxy", "*", "--interface", "if!" + cfg["tun"]]

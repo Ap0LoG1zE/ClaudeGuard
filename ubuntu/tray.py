@@ -69,6 +69,7 @@ def details(d):
         )
     parts.extend(
         [
+            "专属节点    " + ("已指定" if d.get("strict_node") else "未开启"),
             "系统时区    " + d.get("timezone", "—"),
             "BPF 系统直连锁    "
             + (

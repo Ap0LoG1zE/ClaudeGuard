@@ -210,6 +210,7 @@ async def supervise():
     recheck = 0
     next_local = 0
     stamp = None
+    last_pin = None
 
     async def reset():
         nonlocal probe, result, recheck
@@ -228,7 +229,10 @@ async def supervise():
                 if stamp != version:
                     await reset()
                     cfg = load()
-                    stamp = CONFIG.stat().st_mtime_ns
+                    if last_pin is not None and last_pin != cfg["strict_node"]:
+                        await aio.to_thread(ctl, "restart", "claude-guard-node.service")
+                    last_pin = cfg["strict_node"]
+                    stamp = version
                     next_local = 0
                     reason = "配置检查中"
                 if wake.is_set():
@@ -263,6 +267,7 @@ async def supervise():
                 "healthy": healthy,
                 "reason": reason,
                 "routes": result,
+                "strict_node": bool(cfg and cfg["strict_node"]),
                 "updated": time.time(),
                 "ttl": 5,
                 "timezone": timezone(),
@@ -331,7 +336,8 @@ async def monitor(cfg, gate, unit):
                 ok = (
                     data["healthy"]
                     and data.get("config_version") == CONFIG.stat().st_mtime_ns
-                    and load()["proxy_port"] == cfg["proxy_port"]
+                    and (fresh := load())["proxy_port"] == cfg["proxy_port"]
+                    and fresh["strict_node"] == cfg["strict_node"]
                 )
             except ERRORS:
                 ok = False

@@ -7,7 +7,7 @@
 **用户级安装** 在仓库根目录运行。已有依赖时可跳过第一行。需要 GNOME 用户会话、systemd、cgroup v2、本地 HTTP 或混合代理，以及想启动的应用。使用普通用户执行安装脚本。
 
 ```bash
-sudo apt install python3-venv build-essential linux-libc-dev bubblewrap curl libnotify-bin iproute2 python3-gi gir1.2-gtk-3.0 gir1.2-appindicator3-0.1 fontconfig
+sudo apt install python3-venv python3-yaml build-essential linux-libc-dev bubblewrap curl libnotify-bin iproute2 python3-gi gir1.2-gtk-3.0 gir1.2-appindicator3-0.1 fontconfig
 ./ubuntu/install.sh
 ~/.local/bin/claude-guard settings
 ~/.local/bin/claude-guard stack-only
@@ -34,6 +34,29 @@ sudo apt install python3-venv build-essential linux-libc-dev bubblewrap curl lib
 | 停止守护并解冻受管会话，保持转发关闭 | `claude-guard unblock` |
 
 退出托盘保留后台守护。正常停止守护会恢复由它暂停的外部目标。默认不启用登录自启。需要时执行 `systemctl --user enable --now claude-guard.service claude-guard-tray.service`，取消时执行相同命令并把 enable 改成 disable。无托盘时可用命令行。运行状态和按日轮换的日志位于 `~/.local/state/claude-guard/`。状态含出口 IP 和程序路径，报告含文件名，发布问题前请脱敏。
+
+## Claude 专属节点模式
+
+模板中 `strict_node` 为空，首次安装不会替用户选择节点。普通模式继续使用共享代理。启用专属模式前安装 Clash Verge Rev、系统 python3-yaml 和 Bubblewrap。桌面版还要求启用下文的系统直连锁。先正常退出已有会话，再执行以下步骤。
+
+1. 在终端执行 `claude-guard nodes`。它只读取本机 Clash Verge 已生成的配置，列出支持的节点名称和标识。不要公开命令输出。
+2. 在 `claude-guard settings` 中把所选节点的 64 位标识填入 `strict_node`，保持 `block_unverified` 为 true。标识根据协议、地址和端口生成。修改节点后重新启动应用。节点被移除、地址改变或条目重复时，系统不会自动选择替代项。
+3. 运行 `claude-guard stack-only`，等待 `claude-guard status` 同时显示 healthy 和 strict_node 为 true。运行 `claude-guard test` 与 `/usr/bin/python3 ubuntu/verify_strict.py` 后，再使用 `claude-guard desktop` 或 `claude-guard code`。
+4. 更新订阅后可用 `systemctl --user restart claude-guard-node.service` 重读配置。切换回普通模式需要明确清空标识并重新启动应用。
+
+### 数据路径
+
+```text
+受保护会话 → 本地转发器 → 用户私有 Unix 套接字
+           → 独立网络命名空间中的 Mihomo（只有回环网卡）
+           → 固定目标转发器 → 所选远端节点
+```
+
+- 仅接受具有公网 IPv4 地址的 VLESS TCP+TLS 或列入白名单的加密 Shadowsocks 节点。拒绝 DIRECT、跳过证书校验、插件、链式代理和 UDP。独立内核的配置只有一个上游和一条 MATCH 规则。配置通过管道传递，临时文件位于私有 tmpfs，内核启动后即删除。
+- 宿主转发器仅向选定节点的 IPv4 地址和端口发起 TCP 连接，绑定主路由表中的物理默认网卡。缺少物理网卡或连接失败即断流。不会退回系统 HTTP 代理、其他节点或 DIRECT。此路径本身不依赖 TUN 转发，TUN 检测仍可作为独立的放行条件。
+- 不改全局代理、Clash 分流、系统 IPv6、局域网或 Docker 网络。启用后，主动通过 ClaudeGuard 启动的其他命令也使用这条路径。直接从系统启动的普通程序不使用它。全局 IPv6 检测开启时，如果其他网卡获得全局 IPv6 地址，仅暂停受保护会话。
+- 范围为经启动器管理的连接。仅使用系统 BPF 的普通入口仍可访问其他本机回环服务，不自动绑定该节点。外部浏览器、宿主 Unix 服务、已有连接和恶意本机程序不在保证范围内。不得将出口检测理解为所有流量的证明。
+- 系统直连锁与 nftables 规则的安装独立于应用，严格模式不要求改写整机防火墙。节点凭据和个人配置不放入仓库。
 
 ## 2. 网络与配置
 
@@ -78,7 +101,7 @@ claude-guard open inbox
 ```bash
 sudo apt install clang libbpf-dev linux-libc-dev build-essential desktop-file-utils
 ./ubuntu/build-deb.sh
-sudo apt install ./dist/claude-guard_0.2.2+ubuntu1_amd64.deb bpftool nftables
+sudo apt install ./dist/claude-guard_0.2.2+ubuntu2_amd64.deb bpftool nftables
 systemctl --user daemon-reload
 claude-guard tray
 ```

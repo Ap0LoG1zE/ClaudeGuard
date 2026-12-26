@@ -22,7 +22,7 @@ if base.exists():shutil.rmtree(base)
 (home/'.local/bin/claude-guard').unlink(missing_ok=True)
 for mode in ['desktop','check','clean','tray','stack-only']:
     (home/f'.local/share/applications/claude-guard-{mode}.desktop').unlink(missing_ok=True)
-for unit in ['claude-guard.service','claude-guard-inbox.service','claude-guard-tray.service','claudeguard.slice']:
+for unit in ['claude-guard.service','claude-guard-node.service','claude-guard-inbox.service','claude-guard-tray.service','claudeguard.slice']:
     (home/'.config/systemd/user'/unit).unlink(missing_ok=True)
 PY
 if $live; then systemctl --user daemon-reload; fi

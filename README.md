@@ -1,6 +1,6 @@
 # ClaudeGuard
 
-> **Ubuntu 用户** 请查看 [Ubuntu 安装与防护范围](ubuntu/README.md)。下文是 Windows 版说明。
+> **Ubuntu 用户** 请查看 [Ubuntu 安装、专属节点与防护范围](ubuntu/README.md)。下文是 Windows 版说明。
 
 **Windows 上的 Claude 出口守护 + 上传前文件清理工具。**
 

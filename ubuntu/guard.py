@@ -10,6 +10,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
+from bridge import Gate, relay
 from health import LOCAL, ROOT, load, status, verify, write
 from supervisor import UNIT, ctl, monitor, ready, supervise
 
@@ -21,57 +22,6 @@ def report(message):
     print(message, file=sys.stderr, flush=True)
     if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
         subprocess.run(["notify-send", "ClaudeGuard", message], check=False)
-
-
-async def relay(reader, writer, connect):
-    async def copy(src, dst):
-        while data := await src.read(65536):
-            dst.write(data)
-            await dst.drain()
-        if dst.can_write_eof():
-            dst.write_eof()
-
-    streams = [writer]
-    tasks = []
-    try:
-        peer, output = await aio.wait_for(connect(), 4)
-        streams.append(output)
-        tasks = [
-            aio.create_task(copy(reader, output)),
-            aio.create_task(copy(peer, writer)),
-        ]
-        await aio.gather(*tasks)
-    except (OSError, TimeoutError):
-        pass
-    finally:
-        for task in tasks:
-            task.cancel()
-        for stream in streams:
-            stream.close()
-
-
-class Gate:
-    def __init__(self, port):
-        self.port = port
-        self.enabled = False
-        self.sessions = set()
-
-    def switch(self, enabled):
-        self.enabled = enabled
-        if not enabled:
-            for session in self.sessions:
-                session.cancel()
-
-    async def accept(self, reader, writer):
-        if not self.enabled:
-            writer.close()
-            return
-        task = aio.current_task()
-        self.sessions.add(task)
-        try:
-            await relay(reader, writer, lambda: aio.open_connection(LOCAL, self.port))
-        finally:
-            self.sessions.remove(task)
 
 
 async def inside(path, command):
@@ -98,13 +48,22 @@ def proxy_env(url):
 
 
 async def launch(config, command, desktop=False):
-    gate = Gate(config["proxy_port"])
+    gate = Gate(config["proxy_port"], config["strict_node"])
     with tempfile.TemporaryDirectory(
         prefix="cg-", dir=os.getenv("XDG_RUNTIME_DIR")
     ) as tmp:
         path = tmp + "/proxy"
         if desktop:
-            server = await aio.start_server(gate.accept, LOCAL, 0)
+            if (
+                config["strict_node"]
+                and not Path("/run/claude-guard-lock.active").exists()
+            ):
+                raise RuntimeError("严格桌面模式要求系统直连锁")
+            server = await aio.start_server(
+                gate.accept,
+                LOCAL,
+                PORT if config["strict_node"] and command[0] == "claude-desktop" else 0,
+            )
             port = server.sockets[0].getsockname()[1]
             url = f"http://{LOCAL}:{port}"
             if command[0] == "claude-desktop" or Path(command[0]).name.startswith(
@@ -167,9 +126,11 @@ async def launch(config, command, desktop=False):
 
 
 async def main(mode="desktop", *args):
+    if mode == "nodes":
+        os.execv("/usr/bin/python3", ["python3", str(ROOT / "strict_node.py"), "keys"])
     if mode in ("help", "--help", "-h"):
         print("""claude-guard desktop | code [ARGS] | edge | node [ARGS] | run COMMAND [ARGS]
-claude-guard tray | stack-only | stack | settings | details | signals
+claude-guard tray | stack-only | stack | settings | details | signals | nodes
 claude-guard check [--out PATH] | test | status | refresh | stop | unblock
 claude-guard clean [FILES...] | folder | inbox | open {inbox,cleaned,originals,quarantine,reports,log}""")
         return 0
@@ -250,6 +211,8 @@ claude-guard clean [FILES...] | folder | inbox | open {inbox,cleaned,originals,q
         )
         return 0
     await ready()
+    if load() != config:
+        raise RuntimeError("配置已变更，请重新启动")
     if mode == "desktop":
         if (Path.home() / ".config/Claude/SingletonSocket").exists():
             raise RuntimeError("请先完全退出正在运行的 Claude Desktop")
