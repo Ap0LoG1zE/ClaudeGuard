@@ -37,6 +37,11 @@ namespace ClaudeGuard
 
     public static class HealthChecker
     {
+        private static DateTime lastEgressCheckUtc = DateTime.MinValue;
+        private static EgressInfo cachedProxy = new EgressInfo();
+        private static EgressInfo cachedDirect = new EgressInfo();
+        private static List<string> cachedEgressReasons = new List<string>();
+
         public static bool IsAdmin()
         {
             try
@@ -121,6 +126,45 @@ namespace ClaudeGuard
             catch { return false; }
         }
 
+        private static void RunEgressBatch(GuardConfig cfg, List<string> urls, GuardHealth h,
+            ref bool proxyOk, ref bool directOk, ref EgressInfo proxyFirst, ref EgressInfo directFirst,
+            List<string> proxyResults, List<string> directResults)
+        {
+            List<Task<EgressInfo>> tasks = new List<Task<EgressInfo>>();
+            List<bool> isProxy = new List<bool>();
+            foreach (string url in urls)
+            {
+                string u = url;
+                tasks.Add(Task.Factory.StartNew<EgressInfo>(() => Fetch(u, true, cfg, "proxy"), TaskCreationOptions.LongRunning));
+                isProxy.Add(true);
+                if (cfg.requireTun)
+                {
+                    tasks.Add(Task.Factory.StartNew<EgressInfo>(() => Fetch(u, false, cfg, "direct"), TaskCreationOptions.LongRunning));
+                    isProxy.Add(false);
+                }
+            }
+            try { Task.WaitAll(tasks.ToArray(), cfg.overallTimeoutMs); } catch { }
+            for (int i = 0; i < tasks.Count; i++)
+            {
+                if (!tasks[i].IsCompleted) continue;
+                EgressInfo r = tasks[i].Result;
+                if (isProxy[i])
+                {
+                    if (r.ok && !proxyOk) { proxyFirst = r; proxyOk = true; }
+                    if (r.ok) proxyResults.Add(r.source + "=" + r.ip + "/" + r.country + "/" + r.region);
+                    else proxyResults.Add(r.source + " ERROR " + r.error);
+                    if (r.ok && !Allowed(r, cfg)) h.reasons.Add("proxy_egress_not_allowed:" + r.ip + "/" + r.country + "/" + r.region);
+                }
+                else
+                {
+                    if (r.ok && !directOk) { directFirst = r; directOk = true; }
+                    if (r.ok) directResults.Add(r.source + "=" + r.ip + "/" + r.country + "/" + r.region);
+                    else directResults.Add(r.source + " ERROR " + r.error);
+                    if (r.ok && !Allowed(r, cfg)) h.reasons.Add("direct_egress_not_allowed:" + r.ip + "/" + r.country + "/" + r.region);
+                }
+            }
+        }
+
         public static GuardHealth Check(GuardConfig cfg)
         {
             GuardHealth h = new GuardHealth();
@@ -164,44 +208,36 @@ namespace ClaudeGuard
                 h.reasons.Add("system_timezone_mismatch:" + h.timezone);
             }
 
-            List<Task<EgressInfo>> tasks = new List<Task<EgressInfo>>();
-            List<bool> isProxy = new List<bool>();
-            foreach (string url in cfg.egressEndpoints)
+            bool egressDue = lastEgressCheckUtc == DateTime.MinValue ||
+                (DateTime.UtcNow - lastEgressCheckUtc).TotalMilliseconds >= Math.Max(1000, cfg.egressCheckIntervalMs);
+            if (egressDue)
             {
-                string u = url;
-                tasks.Add(Task.Factory.StartNew<EgressInfo>(() => Fetch(u, true, cfg, "proxy"), TaskCreationOptions.LongRunning));
-                isProxy.Add(true);
-                if (cfg.requireTun)
+                int localReasonCount = h.reasons.Count;
+                bool proxyOk = false, directOk = false;
+                EgressInfo proxyFirst = new EgressInfo(), directFirst = new EgressInfo();
+                List<string> proxyResults = new List<string>();
+                List<string> directResults = new List<string>();
+                RunEgressBatch(cfg, cfg.egressEndpoints, h, ref proxyOk, ref directOk, ref proxyFirst, ref directFirst, proxyResults, directResults);
+                if ((!proxyOk || (cfg.requireTun && !directOk)) && cfg.fallbackEgressEndpoints.Count > 0)
                 {
-                    tasks.Add(Task.Factory.StartNew<EgressInfo>(() => Fetch(u, false, cfg, "direct"), TaskCreationOptions.LongRunning));
-                    isProxy.Add(false);
+                    RunEgressBatch(cfg, cfg.fallbackEgressEndpoints, h, ref proxyOk, ref directOk, ref proxyFirst, ref directFirst, proxyResults, directResults);
                 }
+                if (proxyOk) h.proxy = proxyFirst;
+                if (directOk) h.direct = directFirst;
+                if (!proxyOk) { h.reasons.Add("proxy_egress_unverified"); if (h.proxy.error.Length == 0) h.proxy.error = string.Join(" | ", proxyResults.ToArray()); }
+                if (cfg.requireTun && !directOk) { h.reasons.Add("direct_app_egress_unverified_via_tun"); if (h.direct.error.Length == 0) h.direct.error = string.Join(" | ", directResults.ToArray()); }
+                cachedProxy = h.proxy;
+                cachedDirect = h.direct;
+                cachedEgressReasons = new List<string>();
+                for (int i = localReasonCount; i < h.reasons.Count; i++) cachedEgressReasons.Add(h.reasons[i]);
+                lastEgressCheckUtc = DateTime.UtcNow;
             }
-            try { Task.WaitAll(tasks.ToArray(), cfg.overallTimeoutMs); } catch { }
-            bool proxyOk = false, directOk = false;
-            List<string> proxyResults = new List<string>();
-            List<string> directResults = new List<string>();
-            for (int i = 0; i < tasks.Count; i++)
+            else
             {
-                if (!tasks[i].IsCompleted) continue;
-                EgressInfo r = tasks[i].Result;
-                if (isProxy[i])
-                {
-                    if (r.ok && !proxyOk) { h.proxy = r; proxyOk = true; }
-                    if (r.ok) proxyResults.Add(r.source + "=" + r.ip + "/" + r.country + "/" + r.region);
-                    else proxyResults.Add(r.source + " ERROR " + r.error);
-                    if (r.ok && !Allowed(r, cfg)) h.reasons.Add("proxy_egress_not_allowed:" + r.ip + "/" + r.country + "/" + r.region);
-                }
-                else
-                {
-                    if (r.ok && !directOk) { h.direct = r; directOk = true; }
-                    if (r.ok) directResults.Add(r.source + "=" + r.ip + "/" + r.country + "/" + r.region);
-                    else directResults.Add(r.source + " ERROR " + r.error);
-                    if (r.ok && !Allowed(r, cfg)) h.reasons.Add("direct_egress_not_allowed:" + r.ip + "/" + r.country + "/" + r.region);
-                }
+                h.proxy = cachedProxy;
+                h.direct = cachedDirect;
+                h.reasons.AddRange(cachedEgressReasons);
             }
-            if (!proxyOk) { h.reasons.Add("proxy_egress_unverified"); if (h.proxy.error.Length == 0) h.proxy.error = string.Join(" | ", proxyResults.ToArray()); }
-            if (cfg.requireTun && !directOk) { h.reasons.Add("direct_app_egress_unverified_via_tun"); if (h.direct.error.Length == 0) h.direct.error = string.Join(" | ", directResults.ToArray()); }
             h.healthy = h.reasons.Count == 0;
             if (Environment.GetEnvironmentVariable("CLAUDEGUARD_FORCE_UNHEALTHY") == "1")
             {

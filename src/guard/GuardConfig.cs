@@ -14,11 +14,13 @@ namespace ClaudeGuard
         public string tunAdapterName = "Meta";
         public bool requireSystemProxy = false;
         public int pollIntervalMs = 1500;
+        public int egressCheckIntervalMs = 30000;
         public int requestTimeoutMs = 4000;
         public int overallTimeoutMs = 5000;
         public List<string> allowedCountries = new List<string> { "US" };
         public List<string> allowedRegions = new List<string> { "Oregon" };
-        public List<string> egressEndpoints = new List<string> { "https://ipinfo.io/json", "https://api.ip.sb/geoip" };
+        public List<string> egressEndpoints = new List<string> { "https://api.ip.sb/geoip" };
+        public List<string> fallbackEgressEndpoints = new List<string> { "https://ipwho.is/" };
         public bool blockNodeRuntime = true;
         public bool blockEdge = true;
         public List<string> extraTargets = new List<string>();
@@ -40,9 +42,11 @@ namespace ClaudeGuard
             if (cfg.allowedCountries == null) cfg.allowedCountries = new List<string>();
             if (cfg.allowedRegions == null) cfg.allowedRegions = new List<string>();
             if (cfg.egressEndpoints == null || cfg.egressEndpoints.Count == 0)
-                cfg.egressEndpoints = new List<string> { "https://ipinfo.io/json" };
+                cfg.egressEndpoints = new List<string> { "https://api.ip.sb/geoip" };
             if (cfg.extraTargets == null) cfg.extraTargets = new List<string>();
             if (cfg.pollIntervalMs < 250) cfg.pollIntervalMs = 250;
+            if (cfg.egressCheckIntervalMs <= 0) cfg.egressCheckIntervalMs = 30000;
+            if (cfg.fallbackEgressEndpoints == null) cfg.fallbackEgressEndpoints = new List<string> { "https://ipwho.is/" };
             if (cfg.requestTimeoutMs < 1000) cfg.requestTimeoutMs = 1000;
             if (cfg.overallTimeoutMs < cfg.requestTimeoutMs) cfg.overallTimeoutMs = cfg.requestTimeoutMs + 500;
             return cfg;

@@ -1,10 +1,10 @@
-# ClaudeGuard 0.1.0
+# ClaudeGuard 0.1.1
 
 Windows 托盘网络出口守护 + 上传文件元数据清理器。
 
 ## 功能
 
-- 每 1.5 秒检查本地代理端口、TUN 网卡、系统时区、全局 IPv6 以及代理/直连出口的国家和地区。
+- 每 1.5 秒检查本地代理端口、TUN 网卡、系统时区和全局 IPv6；远程出口每 30 秒检查一次并缓存上次结果。
 - 异常时用 Windows 防火墙阻断 Edge、Node、Claude 相关进程；防火墙失败时终止目标进程。恢复后移除规则。
 - 管理员模式下可在发现时区漂移时自动恢复。
 - 清理上传文件的容器元数据：图片、PDF、Office、音频、视频；不支持的格式进入隔离区，不会原样放行。
@@ -23,6 +23,8 @@ Copy-Item config.example.json runtime\config.json   # 按需修改端口、TUN �
 `--service` 为实验模式。托盘右键可清理文件、打开 cleaned/inbox/quarantine 目录或“解除拦截并退出”。
 配置项见 `config.example.json`；`pythonExe` 与 `sanitizerScript` 使用绝对路径。
 
+`egressCheckIntervalMs` 是远程出口检测间隔（默认 30000）。主端点 `egressEndpoints` 失败时才尝试 `fallbackEgressEndpoints`；其余检查仍按 `pollIntervalMs` 进行。
+
 ## 元数据清理器
 
 ```powershell
@@ -40,7 +42,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 python tests\test_sanitizer.py
 ```
 
-0.1.0 的 `ClaudeGuard.exe` **未做代码签名**。文件版本信息中的 CompanyName 为 `Ap0LoG1zE`，版本 `0.1.0.0`；这些元数据不是身份验证。首次运行从网络下载的 exe 时，Windows SmartScreen 可能提示“已保护你的电脑”——选“更多信息 → 仍要运行”。这与需要管理员权限的 UAC 提示是两回事。
+0.1.1 的 `ClaudeGuard.exe` **未做代码签名**。文件版本信息中的 CompanyName 为 `Ap0LoG1zE`；这些元数据不是身份验证。首次运行从网络下载的 exe 时，Windows SmartScreen 可能提示“已保护你的电脑”——选“更多信息 → 仍要运行”。这与需要管理员权限的 UAC 提示是两回事。
 
 ## 注意
 
