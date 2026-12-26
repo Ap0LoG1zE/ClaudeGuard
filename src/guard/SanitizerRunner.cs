@@ -65,11 +65,15 @@ namespace ClaudeGuard
             d["inputs"] = files;
             d["output_dir"] = Cleaned;
             File.WriteAllText(manifest, new JavaScriptSerializer().Serialize(d), new UTF8Encoding(false));
-            RunPython(cfg, "scrub --manifest " + Quote(manifest) + " --json-out " + Quote(report) + " --output-dir " + Quote(Cleaned), 180000);
+            RunPython(cfg, "scrub --manifest " + Quote(manifest) + " --json-out " + Quote(report) + " --output-dir " + Quote(Cleaned) +
+                (cfg.allowUnsupportedPassThrough ? " --allow-unclean" : ""), 180000);
             string json = File.ReadAllText(report, Encoding.UTF8);
             Dictionary<string, object> summary = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
             Dictionary<string, object> counts = (Dictionary<string, object>)summary["counts"];
-            return "已清理 " + counts["cleaned"] + " 个文件，隔离 " + counts["quarantined"] + " 个文件。\n输出目录: " + Cleaned + "\n报告: " + report;
+            string unclean = counts.ContainsKey("unclean") && Convert.ToInt32(counts["unclean"]) > 0
+                ? "\n其中 " + counts["unclean"] + " 个文件按“允许未支持格式原样传递”处理。" : "";
+            return "已清理 " + counts["cleaned"] + " 个文件，隔离 " + counts["quarantined"] + " 个文件。" + unclean +
+                "\n输出目录: " + Cleaned + "\n报告: " + report;
         }
 
         public static void InboxLoop(GuardConfig cfg, Func<bool> stopping)
@@ -89,7 +93,8 @@ namespace ClaudeGuard
                 {
                     string report = Path.Combine(Reports, "inbox-last.json");
                     RunPython(cfg, "inbox --inbox " + Quote(Inbox) + " --originals " + Quote(Originals) +
-                        " --cleaned " + Quote(Cleaned) + " --quarantine " + Quote(Quarantine) + " --json-out " + Quote(report), 600000);
+                        " --cleaned " + Quote(Cleaned) + " --quarantine " + Quote(Quarantine) + " --json-out " + Quote(report) +
+                        (cfg.allowUnsupportedPassThrough ? " --allow-unclean" : ""), 600000);
                     if (failing) { GuardLog.Write("inbox worker recovered"); failing = false; }
                     sleep = Math.Max(1000, cfg.inboxPollMs);
                 }

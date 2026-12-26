@@ -1,4 +1,4 @@
-# ClaudeGuard 0.1.17
+# ClaudeGuard 0.1.18
 
 Windows 托盘网络出口守护 + 上传文件元数据清理器。
 
@@ -6,7 +6,7 @@ Windows 托盘网络出口守护 + 上传文件元数据清理器。
 
 - 本地检查每 1.5 秒一次（代理端口、TUN 网卡、系统时区、全局 IPv6），不等待网络探测；远程出口在后台每 30 秒检查一次并缓存上次结果。
 - 出口验证超时/无结果只记 warning，不阻断；只有确认出口不在 `allowedCountries`/`allowedRegions` 才阻断（`blockOnUnverifiedEgress` 默认 false）。Guard 启动后第一次出口结果出来前按 `egress_check_pending` 阻断。
-- 异常时添加临时 Windows 防火墙出站阻断规则，并反复关闭受保护的 Edge、Node、Claude 程序（Windows 防火墙不拦 loopback，单靠规则会被本地代理绕过）。规则写入或清理失败会重试并保持阻断状态；恢复后移除规则，被关闭的程序需手动重开。
+- 异常时添加临时 Windows 防火墙出站阻断规则，并反复暂停受保护的 Edge、Node、Claude 程序（挂起线程，不结束进程；Windows 防火墙不拦 loopback，单靠规则会被本地代理绕过）。规则写入或清理失败会重试并保持阻断状态；恢复后移除规则并恢复这些程序。
 - 自动发现 Claude：常见安装目录、商店/MSIX（注册表）、卸载注册表项、App Paths 和运行中的 Claude 进程；发现安装目录时把其中的 exe 纳入临时阻断、进程终止与常驻直连封锁。
 - 使用 **B 方案**图标：Claude 星形 + 白底（DSH 的 `#FBFBFB`）+ 细深色边；星形/边框取 DSH `icon.png` 的主色 `#2D3139` = RGB 45,49,57。`assets\claude-white.ico` 是 exe/托盘用的图标；橙色原版 `assets\claude.ico` 与黑底版 `assets\claude-black.ico` 留着。托盘仍用绿/红/灰小圆点标示状态。
 - 0.1.12 修图标几何：0.1.9–0.1.11 的 B 图标底用了 DSH 的 alpha（bbox 7..249，四周缩了 7px），不是 Claude 原logo 的满幅轮廓；现在底色/圆角/尺寸/位置直接取 Claude `Square44x44Logo.targetsize-256.png` 的 alpha（bbox 0..256），星形仍用原 Claude 星形的位置/大小，只把橙色换成 `#FBFBFB` 白底并加细 `#2D3139` 边。
@@ -19,8 +19,9 @@ Windows 托盘网络出口守护 + 上传文件元数据清理器。
 - 0.1.15：出口探测移到后台线程，本地检查不再被网络超时阻塞；阻断/清理结果与实际规则状态一致，失败会重试而不是误报已恢复；退出后 `status.json` 写入 `stopped`。清理器修复 stdout/stderr 死锁与超时、缺失 Python 配置时刷日志；系统代理改为按主机和端口精确匹配；托盘限制单实例。`--start-stack` 改为直接以管理员启动 `ClaudeGuard.exe --tray --config ...`，首次运行自动生成 `runtime\config.json`；构建脚本自动用当前用户的代码签名证书签名。
 - 0.1.16：指纹字体检测改为按字体族名精确匹配，不再因子串命中误报；引擎降低规则重试时的重复写入和日志；出口探测线程启动失败记为探测错误；`--check-once` 自动创建输出目录并捕获异常，`--unblock` 失败返回非零。新增 `tests\test_guard_backend.ps1`，覆盖代理匹配、规则名、字体匹配、配置默认值和运行目录覆盖。
 - 0.1.17：Claude 安装位置增加卸载注册表、App Paths 和运行中进程发现；`start_stack.ps1` 不再硬编码 7897/Meta 作为回退值，缺字段直接报错，系统代理校验改为 host+port 精确匹配，Clash Verge 配置路径与进程按实际安装位置查找。
+- 0.1.18：清理器支持整个文件夹（`scrub` 的 `inputs` 可含目录、`inbox` 递归子目录，目录结构保留到 cleaned/originals/quarantine）；托盘增加“清理文件夹后用于上传...”。格式识别改为按内容签名：未知普通文件原样通过，不支持的媒体默认隔离，`allowUnsupportedPassThrough=true`（命令行 `--allow-unclean`）才允许原样传递。按可安全移除字段清理：JPEG/PNG/GIF/WebP 只删元数据段/块且不重编码、保留 ICC/动画/方向；OOXML/ODF 只清文档属性；PDF 只清地区/时区日期字段并保留语言字体正文；MP3/FLAC/WAV 只删地区/日期标签；MP4 只把可识别元数据盒改为 `free`；TIFF 结构感知清理 GPS/EXIF 时区/XMP 地区字段。引擎日志节流：清理失败 10 秒重试，规则写入失败 30 秒重试，loop 异常 60 秒记一次。`runtime\logs\*.log` 最多保留 5 个文件，Guard 启动时多于 5 个就按修改时间删除最老的文件。启动后 `egress_check_pending` 只写阻断规则，不立即暂停受保护程序；15 秒仍无出口结果才按异常处理。异常时不再杀进程：挂起受保护程序的全部线程停止流量，恢复 healthy 后自动恢复运行（窗口/内存状态保留）。
 - 管理员模式下可在发现时区漂移时自动恢复。
-- 清理上传文件的容器元数据：图片、PDF、Office、音频、视频；不支持的格式进入隔离区，不会原样放行。
+- 清理上传文件的容器元数据：图片、PDF、Office、音频、视频；支持整个文件夹递归处理并保留目录结构。只删已识别的可安全移除字段，不重编码像素、不改正文/字体/语言；未知普通文件原样通过，不支持的照片/音视频默认隔离。
 
 ## 运行
 
@@ -50,8 +51,9 @@ Copy-Item config.example.json runtime\config.json   # 按需修改端口、TUN �
 - `tunAdapterName` / `requireTun`：按实际 TUN 网卡名改；不要求 TUN 时设 `requireTun=false`。
 - `allowedCountries` / `allowedRegions`：允许的出口国家/地区。
 - `expectedTimeZoneId` / `expectedTimeZoneCheck` / `autoFixTimeZone`：`autoFixTimeZone=true` 会用 `tzutil` 修改系统时区，不需要就设 false。
-- `blockEdge` / `blockNodeRuntime` / `lockClaudeDirect` / `failClosedOnStart`：会关闭受保护程序或写防火墙规则的开关，换电脑前先确认。
+- `blockEdge` / `blockNodeRuntime` / `lockClaudeDirect` / `failClosedOnStart`：会暂停受保护程序或写防火墙规则的开关，换电脑前先确认。
 - `pythonExe` / `sanitizerScript`：留空或路径不存在时清理器收件箱会禁用，Guard 本身仍运行。
+- `allowUnsupportedPassThrough`：默认 false；设为 true 才允许无法安全清理的媒体/malformed 文件原样传递（元数据可能保留）。
 
 `--start-stack` 的自动准备只适配 Clash Verge；用其他代理客户端时直接以管理员运行 `ClaudeGuard.exe --tray --config <config.json>` 即可。`build.ps1` 的签名只查找本机 `CurrentUser\My` 中 `CN=Ap0LoG1zE` 的私钥，别的电脑没有就输出未签名 exe。
 
@@ -62,8 +64,13 @@ python src\sanitize_uploads.py scrub --manifest inputs.json --output-dir cleaned
 python src\sanitize_uploads.py inbox --inbox inbox --originals originals --cleaned cleaned --quarantine quarantine --json-out report.json
 ```
 
-拖入 `runtime\uploads\inbox` 会自动处理。`originals` 保留原文件，`cleaned` 是唯一应上传的副本，`quarantine` 是未能清理的文件。
-支持 JPEG/PNG/WebP/TIFF/BMP、PDF、DOCX/XLSX/PPTX、MP3/FLAC/WAV、MP4/M4V/MOV/M4A。MP4 清理为实验性。
+拖入 `runtime\uploads\inbox` 会自动处理（可拖入文件夹）；`originals` 保留原文件，`cleaned` 是唯一应上传的副本，`quarantine` 是未能清理的文件；三者都保留相对目录结构。`scrub` 的 `inputs` 同样可以是目录，输出在 `--output-dir` 下保留文件夹名与相对路径。
+
+按内容识别格式。自动清理：JPEG/PNG/GIF/WebP、OOXML（docx/xlsx/pptx 等）、ODF（odt/ods/odp/odg）、PDF、TIFF、MP3/FLAC/WAV、MP4/MOV/M4A。未知普通文件（文本/代码/压缩包/旧版 Office/BMP/ICO 等）按原样通过；不支持的照片/音视频（RAW/PSD/MKV/WebM/AVI/Ogg 等）或结构异常的受支持文件默认进入隔离区。设 `allowUnsupportedPassThrough=true` 后这类文件才会按原样传递并报告 `unclean` 数量。
+
+清理范围：只删已确认可独立移除的字段（JPEG/PNG/GIF/WebP 的元数据段/块、OOXML/ODF 文档属性、PDF Info/XMP 中的地区与时区日期、音频地区/日期标签、视频可选元数据盒、TIFF GPS/EXIF 时区/XMP 地区字段）；正文、编码、文档语言、字幕/音轨语言、字体、颜色、ICC、方向、GIF 帧/循环、时间轴与媒体采样保持不变。
+
+字段规则参考 Claude-Cage 的 transfermeta（MIT），许可见 `THIRD_PARTY_NOTICES-ClaudeCage.txt`。这是 Guard 自己的 Python 实现，不调用 Cage 程序、服务或接口。
 
 ## 构建
 
@@ -73,11 +80,11 @@ python tests\test_sanitizer.py
 powershell -ExecutionPolicy Bypass -File tests\test_guard_backend.ps1
 ```
 
-0.1.17 的 `ClaudeGuard.exe` 用本地自签名证书（`CN=Ap0LoG1zE`）签名，公钥在 `signing\Ap0LoG1zE-CodeSigning.cer`。自签名只证明“同一把本机私钥签的”，不是可信发行身份；其他电脑默认不信任，SmartScreen 仍可能提示（微软文档：自签名与未签名的 SmartScreen 行为相同）。Claude 星形图标是 Anthropic 的标识，仅用于本机识别，本项目与 Anthropic 无关联。
+0.1.18 的 `ClaudeGuard.exe` 用本地自签名证书（`CN=Ap0LoG1zE`）签名，公钥在 `signing\Ap0LoG1zE-CodeSigning.cer`。自签名只证明“同一把本机私钥签的”，不是可信发行身份；其他电脑默认不信任，SmartScreen 仍可能提示（微软文档：自签名与未签名的 SmartScreen 行为相同）。Claude 星形图标是 Anthropic 的标识，仅用于本机识别，本项目与 Anthropic 无关联。
 
 ## 注意
 
 - 这是用户态看门狗（轮询约 1.5 秒），不是内核级 kill switch，也不做 DLP；开机瞬间或 TLS 外发仍存在时间窗。
-- 清理器只删容器元数据，不改内容，也不防提示词注入。上传前仍应人工检查。
+- 清理器只删已识别的可安全移除元数据，不改正文内容，也不防提示词注入。上传前仍应人工检查。
 - `scripts\system_hardening.ps1` 是本机一次性脚本，会改动系统时区、IPv6 绑定等设置，不要直接拿到别人的电脑上运行。
 - 本工具不能改变服务条款下的可用地区。使用风险自负，许可证见 `LICENSE`。

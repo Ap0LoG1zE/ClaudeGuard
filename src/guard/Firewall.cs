@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Win32;
@@ -10,6 +11,20 @@ namespace ClaudeGuard
 {
     public static class Firewall
     {
+        private const uint PROCESS_SUSPEND_RESUME = 0x0800;
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint desiredAccess, bool inheritHandle, int processId);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr handle);
+
+        [DllImport("ntdll.dll")]
+        private static extern int NtSuspendProcess(IntPtr processHandle);
+
+        [DllImport("ntdll.dll")]
+        private static extern int NtResumeProcess(IntPtr processHandle);
+
         private static void AddClaudeTree(string root, List<string> c)
         {
             try
@@ -380,26 +395,61 @@ namespace ClaudeGuard
             try { File.Delete(GuardPaths.DirectLockState); } catch { }
         }
 
-        public static int TerminateTargets(GuardConfig cfg)
+        public static List<int> SuspendTargets(GuardConfig cfg, HashSet<int> alreadySuspended)
         {
-            int killed = 0;
+            List<int> suspended = new List<int>();
             HashSet<string> targetPaths = new HashSet<string>(Targets(cfg), StringComparer.OrdinalIgnoreCase);
             foreach (Process p in Process.GetProcesses())
             {
                 try
                 {
+                    if (alreadySuspended.Contains(p.Id)) continue;
                     string path = null;
                     try { path = p.MainModule.FileName; } catch { }
-                    if (path != null && targetPaths.Contains(path) && !p.HasExited)
+                    if (path == null || !targetPaths.Contains(path) || p.HasExited) continue;
+                    IntPtr h = OpenProcess(PROCESS_SUSPEND_RESUME, false, p.Id);
+                    if (h == IntPtr.Zero) continue;
+                    try
                     {
-                        p.Kill();
-                        killed++;
+                        if (NtSuspendProcess(h) == 0)
+                        {
+                            alreadySuspended.Add(p.Id);
+                            suspended.Add(p.Id);
+                        }
                     }
+                    finally { CloseHandle(h); }
                 }
                 catch { }
                 finally { try { p.Dispose(); } catch { } }
             }
-            return killed;
+            return suspended;
+        }
+
+        public static int ResumeSuspended(HashSet<int> suspendedPids)
+        {
+            int resumed = 0;
+            List<int> left = new List<int>();
+            foreach (int pid in new List<int>(suspendedPids))
+            {
+                try
+                {
+                    using (Process p = Process.GetProcessById(pid))
+                    {
+                        IntPtr h = OpenProcess(PROCESS_SUSPEND_RESUME, false, pid);
+                        if (h == IntPtr.Zero) { left.Add(pid); continue; }
+                        try
+                        {
+                            if (NtResumeProcess(h) == 0) resumed++;
+                            else left.Add(pid);
+                        }
+                        finally { CloseHandle(h); }
+                    }
+                }
+                catch { }
+            }
+            suspendedPids.Clear();
+            foreach (int pid in left) suspendedPids.Add(pid);
+            return resumed;
         }
     }
 }

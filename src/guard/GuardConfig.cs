@@ -34,6 +34,7 @@ namespace ClaudeGuard
         public string pythonExe = "";
         public string sanitizerScript = "";
         public int inboxPollMs = 2000;
+        public bool allowUnsupportedPassThrough = false;
 
         public static GuardConfig Load(string path)
         {

@@ -23,6 +23,7 @@ namespace ClaudeGuard
             ServicePointManager.Expect100Continue = false;
             ServicePointManager.DefaultConnectionLimit = 16;
             try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; } catch { }
+            try { GuardLog.CleanupOnStartup(); } catch { }
             if (Array.IndexOf(args, "--start-stack") >= 0)
             {
                 try

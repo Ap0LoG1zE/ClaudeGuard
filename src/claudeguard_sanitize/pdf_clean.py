@@ -1,35 +1,80 @@
-from pathlib import Path
+"""PDF metadata cleanup limited to recognised regional/date fields.
+
+Keeps page content, fonts, encodings and Catalog /Lang. Encrypted or signed
+PDFs are not rewritten (explicit original-file consent is required instead).
+"""
+from __future__ import annotations
+
+import io
+import re
+
 from pypdf import PdfReader, PdfWriter
 
-def clean_pdf(src: Path, tmp: Path) -> str:
-    reader = PdfReader(str(src), strict=False)
+from .transfer_rules import (
+    MalformedError, UnsupportedError, regional_date, regional_key,
+    REGION_LANGUAGE_RE, scrub_regional_xml,
+)
+
+_SIGNED_RE = re.compile(rb"/ByteRange\s*\[|/Type\s*/Sig\b")
+
+
+def clean_pdf(data: bytes) -> tuple[bytes, bool]:
+    if len(data) > (256 << 20):
+        raise UnsupportedError("pdf_too_large")
+    if _SIGNED_RE.search(data):
+        raise UnsupportedError("signed_or_encrypted_pdf")
+    try:
+        reader = PdfReader(io.BytesIO(data), strict=False)
+    except Exception as exc:
+        raise MalformedError("bad_pdf") from exc
     if reader.is_encrypted:
+        raise UnsupportedError("signed_or_encrypted_pdf")
+    try:
+        writer = PdfWriter(clone_from=reader)
+    except Exception as exc:
+        raise UnsupportedError("pdf_clone_failed") from exc
+    changed = False
+
+    try:
+        xmp = writer.xmp_metadata
+    except Exception:
+        xmp = None
+    if xmp is not None:
         try:
-            dec = reader.decrypt("")
-        except Exception:
-            dec = 0
-        if not dec:
-            raise ValueError("encrypted_pdf_quarantined")
-    pages = len(reader.pages)
-    writer = PdfWriter()
-    for page in reader.pages:
-        if "/Annots" in page:
-            del page["/Annots"]
-        writer.add_page(page)
-    writer.add_metadata({"/Creator": "ClaudeGuard Sanitizer", "/Producer": "ClaudeGuard Sanitizer"})
-    root = writer._root_object
-    for key in ("/Metadata", "/PieceInfo", "/StructTreeRoot", "/MarkInfo", "/Lang"):
-        if key in root:
-            del root[key]
-    with open(tmp, "wb") as fh:
-        writer.write(fh)
-    check = PdfReader(str(tmp), strict=False)
-    if len(check.pages) != pages:
-        raise ValueError("pdf_page_count_changed")
-    for key, value in (check.metadata or {}).items():
-        if key not in ("/Creator", "/Producer") and str(value).strip():
-            raise ValueError("pdf_metadata_survived:" + str(key))
-    if "/Metadata" in check.trailer["/Root"]:
-        raise ValueError("pdf_xmp_survived")
-    check.close()
-    return "pages rewritten; removed Info title/author/subject/keywords/dates, XMP, annotations and structure metadata"
+            stream = xmp.stream
+            raw = stream.get_data()
+            clean, was_changed = scrub_regional_xml(raw)
+            if was_changed:
+                stream.set_data(clean)
+                changed = True
+        except UnsupportedError:
+            raise
+        except Exception as exc:
+            raise UnsupportedError("pdf_xmp_rewrite_failed") from exc
+
+    try:
+        info = getattr(writer, "_info", None)
+    except Exception:
+        info = None
+    if info is not None:
+        for key in list(info.keys()):
+            try:
+                value = str(info.get(key, ""))
+            except Exception:
+                value = ""
+            plain = str(key).lstrip("/")
+            if regional_key(str(key)) or regional_date(str(key), value) or \
+                    (plain.lower() == "language" and REGION_LANGUAGE_RE.match(value.strip())):
+                try:
+                    del info[key]
+                    changed = True
+                except Exception as exc:
+                    raise UnsupportedError("pdf_info_rewrite_failed") from exc
+    if not changed:
+        return data, False
+    try:
+        out = io.BytesIO()
+        writer.write(out)
+    except Exception as exc:
+        raise UnsupportedError("pdf_write_failed") from exc
+    return out.getvalue(), True

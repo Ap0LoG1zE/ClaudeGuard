@@ -24,5 +24,6 @@
   "failClosedOnStart": true,
   "pythonExe": "C:\\path\\to\\python.exe",
   "sanitizerScript": "C:\\path\\to\\ClaudeGuard\\src\\sanitize_uploads.py",
-  "inboxPollMs": 2000
+  "inboxPollMs": 2000,
+  "allowUnsupportedPassThrough": false
 }

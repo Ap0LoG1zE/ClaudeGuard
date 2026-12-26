@@ -40,6 +40,7 @@ namespace ClaudeGuard
             AddItem("查看详细状态", delegate { ShowDetails(); });
             menu.Items.Add(new ToolStripSeparator());
             AddItem("清理文件后用于上传...", delegate { ChooseFiles(); });
+            AddItem("清理文件夹后用于上传...", delegate { ChooseFolder(); });
             AddItem("打开安全上传区（cleaned）", delegate { OpenFolder(SanitizerRunner.Cleaned); });
             AddItem("打开收件箱（拖入自动清理）", delegate { OpenFolder(SanitizerRunner.Inbox); });
             AddItem("打开隔离区（未安全清理）", delegate { OpenFolder(SanitizerRunner.Quarantine); });
@@ -157,7 +158,7 @@ namespace ClaudeGuard
             string state;
             if (h.checkedAt.Length == 0) state = "正在检测";
             else if (engine.Blocked && h.healthy) state = "阻断规则清理未完成，临时规则仍生效";
-            else if (engine.Blocked) state = "代理/TUN/出口异常，已阻断并关闭受保护程序";
+            else if (engine.Blocked) state = "代理/TUN/出口异常，已阻断并暂停受保护程序";
             else if (h.healthy) state = h.warnings.Count > 0 ? "已防护（出口未验证）" : "已防护";
             else state = h.admin ? "异常，见日志" : "异常，未提升权限，阻断未生效";
             string fp = "不可用";
@@ -203,6 +204,26 @@ namespace ClaudeGuard
             }
         }
 
+        private void ChooseFolder()
+        {
+            using (FolderBrowserDialog dlg = new FolderBrowserDialog())
+            {
+                dlg.Description = "选择要清理元数据后上传给 Claude 的文件夹";
+                dlg.ShowNewFolderButton = false;
+                if (dlg.ShowDialog() != DialogResult.OK) return;
+                string folder = dlg.SelectedPath;
+                Thread t = new Thread(delegate()
+                {
+                    string msg;
+                    try { msg = SanitizerRunner.RunManual(cfg, new string[] { folder }); }
+                    catch (Exception ex) { msg = "清理失败: " + ex.Message; }
+                    ui.Post(delegate { MessageBox.Show(msg, "ClaudeGuard 元数据清理", MessageBoxButtons.OK, MessageBoxIcon.Information); OpenFolder(SanitizerRunner.Cleaned); }, null);
+                });
+                t.IsBackground = true;
+                t.Start();
+            }
+        }
+
         private void RefreshUi()
         {
             GuardHealth h = engine.Last;
@@ -210,7 +231,7 @@ namespace ClaudeGuard
             string text;
             Icon use;
             if (h.checkedAt.Length == 0) { key = "starting"; text = "ClaudeGuard: 正在检测"; use = iconGray; }
-            else if (engine.Blocked) { key = "blocked"; text = h.healthy ? "ClaudeGuard: 临时阻断规则清理失败 · 仍在限制出站" : "ClaudeGuard: 已阻断并关闭受保护程序 · " + (h.reasons.Count > 0 ? h.reasons[0] : "unhealthy"); use = iconRed; }
+            else if (engine.Blocked) { key = "blocked"; text = h.healthy ? "ClaudeGuard: 临时阻断规则清理失败 · 仍在限制出站" : "ClaudeGuard: 已阻断并暂停受保护程序 · " + (h.reasons.Count > 0 ? h.reasons[0] : "unhealthy"); use = iconRed; }
             else if (h.healthy && engine.Running) { key = "protected"; text = "ClaudeGuard: 已防护 · 可打开 Claude" + (h.warnings.Count > 0 ? " · 出口未验证" : " · " + h.proxy.country + "/" + h.proxy.region); use = iconGreen; }
             else if (!h.admin) { key = "unarmed"; text = "ClaudeGuard: 未受保护 · 需要管理员"; use = iconGray; }
             else { key = "unhealthy"; text = "ClaudeGuard: 未受保护 · 检查异常，见日志"; use = iconGray; }
@@ -229,8 +250,8 @@ namespace ClaudeGuard
                 }
                 else if (hadFirst)
                 {
-                    if (key == "blocked") icon.ShowBalloonTip(5000, "ClaudeGuard 已阻断 Claude 出站", "代理、TUN 或出口检查未通过，受保护的 Edge / Claude 程序已关闭。\r\n" + (h.reasons.Count > 0 ? h.reasons[0] : ""), ToolTipIcon.Warning);
-                    else if (key == "protected") icon.ShowBalloonTip(3000, "ClaudeGuard 已恢复防护", h.warnings.Count > 0 ? "本地检查通过；出口验证暂无结果。被关闭的程序请手动重新打开。" : "代理出口验证通过，已恢复防护。被关闭的程序请手动重新打开。", ToolTipIcon.Info);
+                    if (key == "blocked") icon.ShowBalloonTip(5000, "ClaudeGuard 已阻断 Claude 出站", "代理、TUN 或出口检查未通过，受保护的 Edge / Claude 程序已暂停。\r\n" + (h.reasons.Count > 0 ? h.reasons[0] : ""), ToolTipIcon.Warning);
+                    else if (key == "protected") icon.ShowBalloonTip(3000, "ClaudeGuard 已恢复防护", h.warnings.Count > 0 ? "本地检查通过；出口验证暂无结果。受保护程序已恢复运行。" : "代理出口验证通过，已恢复防护，受保护程序已恢复运行。", ToolTipIcon.Info);
                     else if (key == "unarmed") icon.ShowBalloonTip(5000, "ClaudeGuard 未提升权限", "当前只能监测，无法写入防火墙阻断规则。", ToolTipIcon.Warning);
                 }
                 hadFirst = true;

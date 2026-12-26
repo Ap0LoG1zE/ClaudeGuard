@@ -25,6 +25,10 @@ namespace ClaudeGuard
         private string directLockSignature = "";
         private DateTime nextDirectLockCheckUtc = DateTime.MinValue;
         private DateTime nextBlockApplyUtc = DateTime.MinValue;
+        private DateTime nextBlockCleanupUtc = DateTime.MinValue;
+        private DateTime nextLoopErrorLogUtc = DateTime.MinValue;
+        private DateTime pendingSinceUtc = DateTime.MinValue;
+        private readonly HashSet<int> suspendedPids = new HashSet<int>();
 
         public GuardEngine(GuardConfig config) { this.cfg = config; }
 
@@ -46,6 +50,7 @@ namespace ClaudeGuard
             wake.Set();
             if (worker != null && worker.IsAlive) worker.Join(8000);
             Running = false;
+            try { Firewall.ResumeSuspended(suspendedPids); } catch { }
             if (unblock)
             {
                 bool cleaned = Firewall.RemoveBlock(cfg);
@@ -149,8 +154,8 @@ namespace ClaudeGuard
                 GuardLog.Write("fail-closed startup block rules=" + applied);
                 if (!applied)
                 {
-                    int killed = Firewall.TerminateTargets(cfg);
-                    GuardLog.Write("startup block rules incomplete; terminated targets=" + killed);
+                    List<int> suspended = Firewall.SuspendTargets(cfg, suspendedPids);
+                    GuardLog.Write("startup block rules incomplete; suspended targets=" + suspended.Count);
                 }
             }
             while (!stopping)
@@ -182,7 +187,7 @@ namespace ClaudeGuard
                                 if (DirectLockApplied != wasApplied || signatureNow != wasSignature)
                                     GuardLog.Write("direct-lock refresh applied=" + DirectLockApplied + " targets=" + signatureNow);
                             }
-                            nextDirectLockCheckUtc = DateTime.UtcNow.AddSeconds(10);
+                            nextDirectLockCheckUtc = DateTime.UtcNow.AddSeconds(DirectLockApplied ? 10 : 60);
                         }
                         if (!h.healthy)
                         {
@@ -196,27 +201,50 @@ namespace ClaudeGuard
                             {
                                 bool ruleOk = Firewall.ApplyBlock(cfg);
                                 blockRulesReady = ruleOk;
-                                nextBlockApplyUtc = ruleOk ? DateTime.MinValue : DateTime.UtcNow.AddSeconds(10);
+                                nextBlockApplyUtc = ruleOk ? DateTime.MinValue : DateTime.UtcNow.AddSeconds(30);
                                 GuardLog.Write("block rules applied=" + ruleOk);
                             }
-                            int killed = Firewall.TerminateTargets(cfg);
-                            if (killed > 0) GuardLog.Write("terminated target processes=" + killed);
+                            bool pendingOnly = h.reasons.Count == 1 && h.reasons[0] == "egress_check_pending";
+                            if (!pendingOnly) pendingSinceUtc = DateTime.MinValue;
+                            else if (pendingSinceUtc == DateTime.MinValue) pendingSinceUtc = DateTime.UtcNow;
+                            bool pendingGrace = pendingOnly && (DateTime.UtcNow - pendingSinceUtc).TotalSeconds < 15;
+                            if (!pendingGrace)
+                            {
+                                List<int> suspendedNow = Firewall.SuspendTargets(cfg, suspendedPids);
+                                if (suspendedNow.Count > 0) GuardLog.Write("suspended target processes=" + suspendedNow.Count);
+                            }
                         }
                         else if (Blocked || blockRulesReady)
                         {
-                            bool cleaned = Firewall.RemoveBlock(cfg);
-                            if (cleaned)
+                            if (DateTime.UtcNow >= nextBlockCleanupUtc)
                             {
-                                Blocked = false;
-                                blockRulesReady = false;
-                                LastChange = DateTime.Now;
-                                GuardLog.Write("RECOVERED: egress verified, block rules removed");
+                                bool cleaned = Firewall.RemoveBlock(cfg);
+                                if (cleaned)
+                                {
+                                    Blocked = false;
+                                    blockRulesReady = false;
+                                    nextBlockCleanupUtc = DateTime.MinValue;
+                                    LastChange = DateTime.Now;
+                                    GuardLog.Write("RECOVERED: egress verified, block rules removed");
+                                    int resumed = Firewall.ResumeSuspended(suspendedPids);
+                                    if (resumed > 0) GuardLog.Write("resumed target processes=" + resumed);
+                                }
+                                else
+                                {
+                                    Blocked = true;
+                                    blockRulesReady = false;
+                                    nextBlockCleanupUtc = DateTime.UtcNow.AddSeconds(10);
+                                    GuardLog.Write("block cleanup incomplete; will retry");
+                                }
                             }
-                            else
+                        }
+                        else
+                        {
+                            pendingSinceUtc = DateTime.MinValue;
+                            if (suspendedPids.Count > 0)
                             {
-                                Blocked = true;
-                                blockRulesReady = false;
-                                GuardLog.Write("block cleanup incomplete; will retry");
+                                int resumedLeft = Firewall.ResumeSuspended(suspendedPids);
+                                if (resumedLeft > 0) GuardLog.Write("resumed target processes=" + resumedLeft);
                             }
                         }
                     }
@@ -241,7 +269,11 @@ namespace ClaudeGuard
                 }
                 catch (Exception ex)
                 {
-                    GuardLog.Write("check loop error: " + ex.ToString());
+                    if (DateTime.UtcNow >= nextLoopErrorLogUtc)
+                    {
+                        GuardLog.Write("check loop error: " + ex.ToString());
+                        nextLoopErrorLogUtc = DateTime.UtcNow.AddSeconds(60);
+                    }
                 }
                 wake.WaitOne(cfg.pollIntervalMs);
             }
