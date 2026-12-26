@@ -108,10 +108,19 @@ namespace ClaudeGuard
                         {
                             g.SmoothingMode = SmoothingMode.AntiAlias;
                             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                             g.Clear(Color.Transparent);
                             g.DrawImage(src, 0, 0, 32, 32);
-                            using (SolidBrush b = new SolidBrush(color)) g.FillEllipse(b, 20, 20, 12, 12);
-                            using (Pen p = new Pen(Color.White, 1.5f)) g.DrawEllipse(p, 20, 20, 12, 12);
+                            g.CompositingMode = CompositingMode.SourceCopy;
+                            g.FillEllipse(Brushes.Transparent, 18.5f, 18.5f, 13.5f, 13.5f);
+                            g.CompositingMode = CompositingMode.SourceOver;
+                            RectangleF dot = new RectangleF(20f, 20f, 10f, 10f);
+                            using (LinearGradientBrush b = new LinearGradientBrush(dot, Lighten(color, 0.38), Darken(color, 0.18), 55f))
+                                g.FillEllipse(b, dot);
+                            using (SolidBrush hl = new SolidBrush(Color.FromArgb(95, 255, 255, 255)))
+                                g.FillEllipse(hl, 22.2f, 21.3f, 4.1f, 2.6f);
+                            using (Pen p = new Pen(Color.FromArgb(45, 0, 0, 0), 1f))
+                                g.DrawEllipse(p, dot);
                         }
                         return Icon.FromHandle(iconBmp.GetHicon());
                     }
@@ -127,6 +136,19 @@ namespace ClaudeGuard
                 using (Pen p = new Pen(Color.FromArgb(35, 35, 35), 2f)) g.DrawEllipse(p, 3, 3, 26, 26);
             }
             return Icon.FromHandle(bmp.GetHicon());
+        }
+
+        private static Color Lighten(Color c, double f)
+        {
+            return Color.FromArgb(c.A,
+                (int)(c.R + (255 - c.R) * f),
+                (int)(c.G + (255 - c.G) * f),
+                (int)(c.B + (255 - c.B) * f));
+        }
+
+        private static Color Darken(Color c, double f)
+        {
+            return Color.FromArgb(c.A, (int)(c.R * (1 - f)), (int)(c.G * (1 - f)), (int)(c.B * (1 - f)));
         }
 
         private void AddItem(string text, EventHandler handler)
