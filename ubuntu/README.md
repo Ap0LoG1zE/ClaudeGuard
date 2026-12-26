@@ -1,64 +1,105 @@
-# ClaudeGuard for Ubuntu
+# ClaudeGuard · Ubuntu
 
-Ubuntu 26.04 LTS x86_64 上的用户级启动器，适用于 Claude Desktop 和 Claude Code。每次启动独立监控，退出应用后结束。复用上游的文件清理模块。Windows 版保持原样。
+为 Ubuntu 26.04 amd64 提供 Claude Desktop、Claude Code 启动器，用户级网络守护、GNOME 状态菜单和上传副本清理。上游基线为 Windows 0.2.2。运行和测试边界见 [验证记录](TESTING.md)。
 
-## 安装
+## 1. 安装和启动
 
-需要已安装的 Claude Desktop（命令为 `claude-desktop`）或 Claude Code（`claude`），以及已运行的本地 HTTP 或混合代理。用普通用户从仓库根目录运行安装脚本。仅在缺少依赖时执行第一行。
+**用户级安装** 在仓库根目录运行。已有依赖时可跳过第一行。需要 GNOME 用户会话、systemd、cgroup v2、本地 HTTP 或混合代理，以及想启动的应用。使用普通用户执行安装脚本。
 
 ```bash
-sudo apt install python3-venv build-essential linux-libc-dev bubblewrap curl libnotify-bin zenity
+sudo apt install python3-venv build-essential linux-libc-dev bubblewrap curl libnotify-bin iproute2 python3-gi gir1.2-gtk-3.0 gir1.2-appindicator3-0.1 fontconfig
 ./ubuntu/install.sh
-~/.local/bin/claude-guard check
+~/.local/bin/claude-guard settings
+~/.local/bin/claude-guard stack-only
 ~/.local/bin/claude-guard test
 ```
 
-安装脚本会编译本机辅助程序，在 `~/.local/share/claude-guard/venv` 安装 pypdf，并添加三个应用菜单入口。重新安装会保留配置。要求内核启用 Landlock TCP 规则（ABI 4 及以上）、seccomp 和可用的 Bubblewrap。其他发行版和架构未经验证。
+安装器只在应用自己的虚拟环境安装 pypdf。更新时保留配置。若找不到命令，请用完整路径。**DEB 与用户级安装二选一**，优先卸载旧版，避免用户单元遮盖系统单元。管理员安装包构建方式见下文。
 
-## 配置
+在菜单中搜索 ClaudeGuard。选择「启动 Clash 与守护」会检查代理，必要时启动 Clash Verge 并等待就绪。选择「守护面板」可单独启动托盘和守护，图标需要 AppIndicators 扩展。首次切换前请完全退出原来的 Claude。托盘绿色表示配置允许放行，不能证明系统直连锁已安装或某个客户端已受保护。
 
-编辑 `~/.config/claude-guard/config.json`，重启受保护应用后生效。模板见 [config.example.json](config.example.json)。
+| 操作 | 终端命令 |
+|---|---|
+| 启动 Clash 与守护，然后打开 Claude | `claude-guard stack` |
+| 只启动受保护桌面版 | `claude-guard desktop` |
+| 运行 Claude Code 或 Node | `claude-guard code`、`claude-guard node --version` |
+| 独立用户目录启动 Edge | `claude-guard edge` |
+| 以网络命名空间运行其他命令 | `claude-guard run curl -I https://example.org` |
+| 只读检测，成功时导出两路结果 | `claude-guard check --out /tmp/guard-check.json` |
+| 在线隔离自检 | `claude-guard test` |
+| 状态窗口、诊断、设置 | `claude-guard details`、`claude-guard signals`、`claude-guard settings` |
+| JSON 状态、立即复查或重启守护 | `claude-guard status`、`claude-guard refresh` |
+| 查看日志 | `claude-guard open log` |
+| 停止守护，受保护会话关闭转发并按配置冻结 | `claude-guard stop` |
+| 停止守护并解冻受管会话，保持转发关闭 | `claude-guard unblock` |
 
-| 字段 | 默认值 | 用途 |
-|---|---|---|
-| proxy_port | 7897 | 127.0.0.1 上的 HTTP 代理端口 |
-| tun | Mihomo | 要求接口 UP，空字符串跳过 |
-| allowed_countries | [] | 默认接受任何能验证的国家，按需填入大写双字母代码列表 |
-| system_timezone | 空字符串 | 可选，检查 /etc/localtime 指向的时区，如 Asia/Shanghai，仅读取 |
-| check_seconds | 30 | 远程检查间隔，5 到 3600 秒 |
+退出托盘保留后台守护。正常停止守护会恢复由它暂停的外部目标。默认不启用登录自启。需要时执行 `systemctl --user enable --now claude-guard.service claude-guard-tray.service`，取消时执行相同命令并把 enable 改成 disable。无托盘时可用命令行。运行状态和按日轮换的日志位于 `~/.local/state/claude-guard/`。状态含出口 IP 和程序路径，报告含文件名，发布问题前请脱敏。
 
-启动前通过代理请求 [Cloudflare trace](https://www.cloudflare.com/cdn-cgi/trace)，只使用 loc 字段。服务端会看到代理出口 IP。无法验证或检查不通过时拒绝启动。运行期间约每 1.5 秒检查接口、时区和端口，远程查询最多等待 8 秒，期间本地检查会推迟。发现异常后断开转发中的连接并拒绝新连接。复查通过后重新开放转发，应用可能需要自行重试请求。
+## 2. 网络与配置
 
-## 使用
+修改 `~/.config/claude-guard/config.json` 或从设置面板编辑 JSON。未指定的键使用 [模板](config.example.json) 默认值。保存会触发重新验证。更换代理端口、冻结策略后重新启动相关应用。
 
-完全退出普通版 Claude，再选择应用菜单的 **ClaudeGuard · Claude 桌面版**。另有 **检查出口** 和 **清理文件**。如果终端找不到命令，请使用完整路径 `~/.local/bin/claude-guard`。
+| 配置 | 行为 |
+|---|---|
+| proxy_port、tun | 默认 127.0.0.1 的 7897 端口和 Mihomo 接口。无 TUN 时把 tun 设为空串并关闭 check_tun_egress |
+| require_system_proxy | 默认关闭。开启要求 GNOME 手动 HTTP 和 HTTPS 代理均指向指定的本地端口 |
+| forbid_global_ipv6 | 默认检查系统 scope global IPv6 地址，包含 ULA。不会修改系统 IPv6 |
+| check_tun_egress | 除 HTTP 代理探测，另用 curl 绑定 TUN 接口并禁用显式代理。不能证明每个目标或 DNS 查询遵循相同路由 |
+| allowed_countries、allowed_regions | 两个字符串列表。空列表不限制，否则两项都须符合。国家使用大写双字母代码，地区按服务商返回值匹配。缺少地区时尝试备用源 |
+| endpoints | 默认按顺序查询 ipwho.is、api.ip.sb、Cloudflare trace，查询方可见出口 IP。确认不符合策略会直接拒绝，不会试到合规为止 |
+| block_unverified | 默认开启。关闭时仅放宽查询失败，明确不匹配仍拒绝。未验证结果会在状态中标注 |
+| system_timezone、auto_fix_timezone | 默认不检查、不修改。设置 IANA 名称后可检查，修复仅在显式开启且系统已授权 timedatectl 时执行，会改变整台机器的时区。check 命令始终只读 |
+| poll_seconds、check_seconds | 默认约 1.5 秒检查本地，30 秒刷新远程。远程查询异步执行，期间保留上一轮有效结果 |
+| request_timeout、overall_timeout | 默认单请求 4 秒，每条路径合计 10 秒 |
+| freeze_sessions | 关闭转发器后同时要求 systemd 冻结当前启动器的 scope，恢复后解冻。冻结失败时仍关闭转发 |
+| watch_claude、watch_edge、watch_node、extra_targets | 异常期间约每 250ms 扫描本用户外部进程，通过 pidfd 暂停和恢复。默认仅选中 Claude。扩展目标使用可执行文件绝对路径。Edge 和 Node 开关可能影响无关窗口、开发服务器和编辑器，请谨慎开启 |
+
+**保护边界**
+
+- CLI 和 run 使用 Bubblewrap 隔离网络，仅保留 loopback，经 Unix 套接字连接受控代理。共享宿主文件系统和部分本地服务，开发服务器、SSH、MCP 或登录回调可能受影响。
+- 桌面版使用 Landlock 限制 TCP 目标端口，seccomp 限制 UDP 等套接字。使用 Electron 用户命名空间沙箱，禁用 setuid 辅助程序。Landlock 不能限定目标 IP，未加载系统直连锁时仍有远端同端口例外。其他本机进程可访问回环转发器。
+- 普通入口不自动获得启动器隔离。外部进程监控只有暂停和恢复，存在发现延迟，不能撤回已发送的数据。GNOME 可能把窗口主进程迁到其他 scope，用户级冻结和 nftables 只覆盖保留在指定组内的进程。外部暂停按可执行文件匹配补充保护。
+- 诊断页移植上游静态权重，读取时区、语言、字体及 Edge 偏好。缺失的 UA、设备、Emoji 信息标为未检测，不参与阻断。评分不表示封号概率。见仓库的第三方许可说明。
+
+## 3. 清理副本
 
 ```bash
-claude-guard desktop
-claude-guard code --version
-claude-guard code
 claude-guard clean ./photo.png ./documents
+claude-guard folder
+claude-guard open inbox
 ```
 
-清理副本写入 `~/ClaudeGuard/cleaned/`，JSON 报告在 `~/ClaudeGuard/`。未知普通文件可能原样复制，检查报告中的 passed_through 和错误项。清理器只处理支持的元数据，不检查正文。不要选择包含输出目录的文件夹。
+托盘支持多选文件或目录。沿用上游的图片、PDF、Office、音视频清理器。手动清理保留原件。在 `~/ClaudeGuard/` 下，**inbox 是自动搬移区**。请只放准备处理的副本。独立服务按 inbox_seconds（默认 2 秒）轮询，跳过修改不足 2 秒的文件，建议完整复制后再移入。成功时归档到 originals，失败时移至 quarantine 并写原因，输出在 cleaned，报告在 reports。保留目录结构，重名另存。未知普通文件可能原样复制。allow_unclean 默认关闭，显式开启可能放行无法清理的文件。请核对报告和正文。
 
-## 防护范围与限制
+## 4. 管理员组件与 DEB
 
-- 只覆盖通过此启动器启动的应用及继承限制的子进程。原入口、系统浏览器、外部协议回调和其他进程不受管理。没有开机服务、系统防火墙规则或全局进程暂停。不会更改系统代理、时区或 Clash 配置。
-- **Claude Code** 通过 [Bubblewrap](https://github.com/containers/bubblewrap) 创建独立网络命名空间，只有回环接口。内部 HTTP 转发器通过 Unix 套接字连接宿主守护程序。共享文件系统，无法隔离宿主 Unix 服务。主机 localhost 服务、SSH、开发服务器、部分 MCP 及登录回调可能受影响。
-- **Claude Desktop** 通过 [Landlock](https://docs.kernel.org/userspace-api/landlock.html) 限制 TCP 连接的目标端口，只放行本次随机分配的转发端口。seccomp 限制新建网络套接字，阻止普通 UDP 和 io_uring_setup。Electron 使用用户命名空间沙箱，禁用 setuid 辅助程序，未使用 --no-sandbox。若系统不支持请检查发行版提供的 AppArmor 配置。
-- **桌面版有同端口例外**。Landlock 不区分目标 IP，远端相同端口也被允许。本机其他进程可以连接回环转发器。两种模式都不能防御恶意本地进程或经其他服务代发的请求。出口检查只反映探测地址的路由，代理分流时不代表每个目标都走相同出口。检测存在时间窗，不保证账号安全或服务可用性。
-- 发生故障时从终端启动查看错误。若桌面版仍在后台运行，请先正常退出。若检查失败，可用 `ip -br link` 核对接口名，并检查代理端口、配置和网络。
-
-## 测试与卸载
+在仓库根目录构建。安装包依赖发行版 python3-pypdf。构建和安装不会自动启用系统策略。
 
 ```bash
-(cd ubuntu && python3 -m unittest -v)
-claude-guard test
-# 上游清理测试需要先在开发虚拟环境安装 requirements.txt
-python3 tests/test_sanitizer.py
-# 退出受保护应用后卸载
-./ubuntu/uninstall.sh
+sudo apt install clang libbpf-dev linux-libc-dev build-essential desktop-file-utils
+./ubuntu/build-deb.sh
+sudo apt install ./dist/claude-guard_0.2.2+ubuntu1_amd64.deb bpftool nftables
+systemctl --user daemon-reload
+claude-guard tray
 ```
 
-离线测试模拟连接中断、恢复及出口拒绝。在线自检在两种限制下尝试直连 Cloudflare IPv4 和 IPv6 的 443 端口，并通过代理访问 HTTPS。它不测试账号登录。卸载保留用户配置、清理副本和报告。
+**可选的常驻直连锁** 使用 BPF LSM。需要启用 bpf LSM、BTF 和 bpffs。影响整台机器上的匹配程序，包含名为 claude、claude-desktop、父目录名为 claude-desktop 或位于 claude/versions 下的可执行文件。仅允许它们新建的普通互联网 TCP 连接到 127.0.0.1，拒绝 IPv6 连接和新建 UDP 套接字。既有连接、改名的其他程序、通用 Node 解释器、Unix IPC 和代理分流不在此保证内。应用策略前先退出相关应用。不要在不熟悉的共享主机上直接启用。
+
+```bash
+sudo systemctl enable --now claude-guard-lock.service
+sudo /usr/lib/claude-guard/direct-lock.sh status
+# 撤销并取消开机加载
+sudo systemctl disable --now claude-guard-lock.service
+```
+
+**可选会话防火墙** 仅适用于默认 systemd 用户层级。以下命令由桌面用户在自己的终端执行。单独的 nftables 表阻断 claudeguard.slice 的非回环流量，不修改其他表。用户注销、slice 重建或防火墙重载后需要重新应用。这与常驻直连锁是两个独立开关。
+
+```bash
+systemctl --user start claudeguard.slice
+sudo /usr/lib/claude-guard/firewall.sh apply "$(id -u)"
+sudo /usr/lib/claude-guard/firewall.sh status "$(id -u)"
+# 撤销
+sudo /usr/lib/claude-guard/firewall.sh remove "$(id -u)"
+```
+
+卸载前先正常退出受保护应用，撤销已启用的管理员规则。用户安装运行 `./ubuntu/uninstall.sh`。DEB 安装先停止用户服务，再执行 `sudo apt remove claude-guard` 和 `systemctl --user daemon-reload`。配置、上传目录、报告与日志均保留。
