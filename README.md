@@ -1,4 +1,4 @@
-# ClaudeGuard 0.1.6
+# ClaudeGuard 0.1.7
 
 Windows 托盘网络出口守护 + 上传文件元数据清理器。
 
@@ -30,7 +30,7 @@ Copy-Item config.example.json runtime\config.json   # 按需修改端口、TUN �
 
 缺证据不拦截：`blockOnUnverifiedEgress=false` 时 `proxy_egress_unverified` / `direct_app_egress_unverified_via_tun` 记为 warning；设为 true 可恢复旧的 fail-closed 行为。
 
-`scripts\start_stack.ps1` 是完整启动链：自动检测 Clash Verge（不硬编码路径；检测不到会弹出文件选择框，并把用户选的路径记到 `runtime\clash-verge.path`）→ 确保 `verge.yaml` 的静默启动（启动即轻量模式）/系统代理/TUN 为 on → 等本机端口、系统代理、TUN 全部就绪 → 以管理员启动 ClaudeGuard 并等 `status.json` 的 `healthy=true` → 最后启动 Claude Desktop。`-NoClaude` 可只准备前面几步。桌面 `ClaudeGuard.lnk` 和 Startup 里的 `ClaudeGuard.lnk` 使用这个入口（UAC 仍会提示一次）；`Claude.lnk` 仍直接启动 Claude Desktop。
+**`ClaudeGuard.exe --start-stack`** 是完整启动链入口（快捷方式直接指向 exe，不再指向 powershell.exe）：它启动 `scripts\start_stack.ps1` → 自动检测 Clash Verge（不硬编码路径；检测不到会弹出文件选择框，并把用户选的路径记到 `runtime\clash-verge.path`）→ 确保 `verge.yaml` 的静默启动（启动即轻量模式）/系统代理/TUN 为 on → 等本机端口、系统代理、TUN 全部就绪 → 以管理员启动 ClaudeGuard 并等 `status.json` 的 `healthy=true` → 最后启动 Claude Desktop（已有窗口则切到前台）。`-NoClaude` 可只准备前面几步。桌面 `ClaudeGuard.lnk` 和 Startup 里的 `ClaudeGuard.lnk` 使用这个入口（UAC 仍会提示一次）；`Claude.lnk` 仍直接启动 Claude Desktop。
 
 ## 元数据清理器
 
@@ -49,7 +49,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 python tests\test_sanitizer.py
 ```
 
-0.1.6 的 `ClaudeGuard.exe` 用本地自签名证书（`CN=Ap0LoG1zE`）签名，公钥在 `signing\Ap0LoG1zE-CodeSigning.cer`。自签名只证明“同一把本机私钥签的”，不是可信发行身份；其他电脑默认不信任，SmartScreen 仍可能提示（微软文档：自签名与未签名的 SmartScreen 行为相同）。Claude 星形图标是 Anthropic 的标识，仅用于本机识别，本项目与 Anthropic 无关联。
+0.1.7 的 `ClaudeGuard.exe` 用本地自签名证书（`CN=Ap0LoG1zE`）签名，公钥在 `signing\Ap0LoG1zE-CodeSigning.cer`。自签名只证明“同一把本机私钥签的”，不是可信发行身份；其他电脑默认不信任，SmartScreen 仍可能提示（微软文档：自签名与未签名的 SmartScreen 行为相同）。Claude 星形图标是 Anthropic 的标识，仅用于本机识别，本项目与 Anthropic 无关联。
 
 ## 注意
 

@@ -1,4 +1,4 @@
-﻿param([switch]$NoClaude)
+﻿param([switch]$NoClaude, [int]$LauncherPid = 0)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -14,6 +14,8 @@ function Write-Log([string]$m) {
     try { [IO.File]::AppendAllText($logFile, (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' | ' + $m + "`r`n", (New-Object System.Text.UTF8Encoding($false))) } catch { }
     Write-Host $m
 }
+
+if ($LauncherPid -gt 0) { try { Wait-Process -Id $LauncherPid -Timeout 5 -ErrorAction SilentlyContinue } catch { } }
 
 function Get-YamlTopLevel([string]$text, [string]$key) {
     $m = [regex]::Match($text, '(?m)^' + [regex]::Escape($key) + ':[ \t]*([^\r\n]*)')
@@ -214,6 +216,11 @@ try {
     Write-Log '系统代理=on，TUN=on，本机端口已通'
 
     $gproc = @(Get-Process -Name 'ClaudeGuard' -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($gproc.Count -gt 0) {
+        $exeTime = (Get-Item -LiteralPath $guardExe).LastWriteTime
+        $stale = @($gproc | Where-Object { $_.StartTime -lt $exeTime.AddSeconds(-2) })
+        if ($stale.Count -gt 0) { throw 'ClaudeGuard 正在运行旧版本：托盘右键“解除拦截并退出”后再点 ClaudeGuard 快捷方式' }
+    }
     if ($gproc.Count -eq 0) {
         $t0 = Get-Date
         Start-GuardElevated
@@ -234,7 +241,16 @@ try {
 
     if (-not $NoClaude) {
         $cp = @(Get-Process -Name 'claude' -ErrorAction SilentlyContinue)
-        if ($cp.Count -gt 0) { Write-Log 'Claude Desktop：已在运行' }
+        if ($cp.Count -gt 0) {
+            $main = $cp | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+            if ($main -ne $null) {
+                try {
+                    $sh = New-Object -ComObject WScript.Shell
+                    if ($sh.AppActivate($main.Id)) { Write-Log 'Claude Desktop：已在运行，已切到前台' }
+                    else { Write-Log 'Claude Desktop：已在运行' }
+                } catch { Write-Log 'Claude Desktop：已在运行' }
+            } else { Write-Log 'Claude Desktop：已在运行' }
+        }
         else {
             $alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\claude-desktop.exe'
             if (-not (Test-Path -LiteralPath $alias)) { throw '找不到 Claude Desktop 的 claude-desktop.exe alias' }

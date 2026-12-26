@@ -22,6 +22,24 @@ namespace ClaudeGuard
             ServicePointManager.Expect100Continue = false;
             ServicePointManager.DefaultConnectionLimit = 16;
             try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; } catch { }
+            if (Array.IndexOf(args, "--start-stack") >= 0)
+            {
+                try
+                {
+                    string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
+                    string script = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "scripts", "start_stack.ps1"));
+                    if (!File.Exists(script)) return 4;
+                    System.Diagnostics.ProcessStartInfo psi = new System.Diagnostics.ProcessStartInfo();
+                    psi.FileName = ps;
+                    psi.Arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\" -LauncherPid " + System.Diagnostics.Process.GetCurrentProcess().Id;
+                    psi.UseShellExecute = false;
+                    psi.CreateNoWindow = true;
+                    psi.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden;
+                    System.Diagnostics.Process.Start(psi);
+                    return 0;
+                }
+                catch (Exception ex) { GuardLog.Write("start-stack launcher error: " + ex.Message); return 5; }
+            }
             string cfgPath = ArgValue(args, "--config") ?? GuardPaths.DefaultConfig;
             GuardConfig cfg;
             try { cfg = GuardConfig.Load(cfgPath); }
