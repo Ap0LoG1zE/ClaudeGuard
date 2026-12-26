@@ -322,18 +322,7 @@ namespace ClaudeGuard
                     }
                     else
                     {
-                        cachedProxy = new EgressInfo { error = error };
-                        cachedDirect = new EgressInfo { error = error };
-                        if (cfg.blockOnUnverifiedEgress)
-                        {
-                            cachedEgressReasons = new List<string> { "egress_probe_error:" + error };
-                            cachedEgressWarnings = new List<string>();
-                        }
-                        else
-                        {
-                            cachedEgressReasons = new List<string>();
-                            cachedEgressWarnings = new List<string> { "egress_probe_error:" + error };
-                        }
+                        SetEgressError(cfg, error);
                     }
                     egressCompleted = true;
                     lastEgressCompletedUtc = DateTime.UtcNow;
@@ -343,7 +332,33 @@ namespace ClaudeGuard
             });
             t.IsBackground = true;
             t.Name = "ClaudeGuard egress";
-            t.Start();
+            try { t.Start(); }
+            catch (Exception ex)
+            {
+                lock (egressGate)
+                {
+                    SetEgressError(cfg, ex.GetBaseException().Message);
+                    egressCompleted = true;
+                    lastEgressCompletedUtc = DateTime.UtcNow;
+                    egressInFlight = false;
+                }
+            }
+        }
+
+        private static void SetEgressError(GuardConfig cfg, string error)
+        {
+            cachedProxy = new EgressInfo { error = error };
+            cachedDirect = new EgressInfo { error = error };
+            if (cfg.blockOnUnverifiedEgress)
+            {
+                cachedEgressReasons = new List<string> { "egress_probe_error:" + error };
+                cachedEgressWarnings = new List<string>();
+            }
+            else
+            {
+                cachedEgressReasons = new List<string>();
+                cachedEgressWarnings = new List<string> { "egress_probe_error:" + error };
+            }
         }
 
         public static GuardHealth Check(GuardConfig cfg)

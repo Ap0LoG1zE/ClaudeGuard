@@ -1,4 +1,4 @@
-# ClaudeGuard 0.1.15
+# ClaudeGuard 0.1.16
 
 Windows 托盘网络出口守护 + 上传文件元数据清理器。
 
@@ -17,6 +17,7 @@ Windows 托盘网络出口守护 + 上传文件元数据清理器。
 - 0.1.10：常驻直连封锁（`lockClaudeDirect=true`）。管理员启动时为 Claude 安装目录里的全部 exe（含 `cowork-svc.exe`、`claude-ssh-*.exe`、`chrome-native-host.exe`、`github-mcp-server.exe` 等，不含 Edge/Node）添加 `ClaudeGuard-Lock-*` 出站 Block 规则，每 10 秒复查安装目录并在 Claude 更新后重建规则。它与临时 `ClaudeGuard-Block-*` 不同：健康后不会删、退出 Guard 后也保留；Windows Firewall 不拦 loopback，所以 Claude 仍可访问 `127.0.0.1:7897`，非代理直连被挡住。成功/失败反映在 `status.json` 的 `direct_lock` 与日志。设 `lockClaudeDirect=false` 并重启管理员 Guard 可移除；也可运行 `ClaudeGuard.exe --unlock-direct-lock --config runtime\config.json`。
 - 0.1.11 修复严重 bug：COM `HNetCfg.FwRule.Direction` 之前设为 1，实际是 **Inbound**；改成 2（Outbound）后 `ClaudeGuard-Block-*` / `ClaudeGuard-Lock-*` 才真正阻止出站。旧版本的 block 规则不能当作已生效。
 - 0.1.15：出口探测移到后台线程，本地检查不再被网络超时阻塞；阻断/清理结果与实际规则状态一致，失败会重试而不是误报已恢复；退出后 `status.json` 写入 `stopped`。清理器修复 stdout/stderr 死锁与超时、缺失 Python 配置时刷日志；系统代理改为按主机和端口精确匹配；托盘限制单实例。`--start-stack` 改为直接以管理员启动 `ClaudeGuard.exe --tray --config ...`，首次运行自动生成 `runtime\config.json`；构建脚本自动用当前用户的代码签名证书签名。
+- 0.1.16：指纹字体检测改为按字体族名精确匹配，不再因子串命中误报；引擎降低规则重试时的重复写入和日志；出口探测线程启动失败记为探测错误；`--check-once` 自动创建输出目录并捕获异常，`--unblock` 失败返回非零。新增 `tests\test_guard_backend.ps1`，覆盖代理匹配、规则名、字体匹配、配置默认值和运行目录覆盖。
 - 管理员模式下可在发现时区漂移时自动恢复。
 - 清理上传文件的容器元数据：图片、PDF、Office、音频、视频；不支持的格式进入隔离区，不会原样放行。
 
@@ -55,9 +56,10 @@ python src\sanitize_uploads.py inbox --inbox inbox --originals originals --clean
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 python tests\test_sanitizer.py
+powershell -ExecutionPolicy Bypass -File tests\test_guard_backend.ps1
 ```
 
-0.1.15 的 `ClaudeGuard.exe` 用本地自签名证书（`CN=Ap0LoG1zE`）签名，公钥在 `signing\Ap0LoG1zE-CodeSigning.cer`。自签名只证明“同一把本机私钥签的”，不是可信发行身份；其他电脑默认不信任，SmartScreen 仍可能提示（微软文档：自签名与未签名的 SmartScreen 行为相同）。Claude 星形图标是 Anthropic 的标识，仅用于本机识别，本项目与 Anthropic 无关联。
+0.1.16 的 `ClaudeGuard.exe` 用本地自签名证书（`CN=Ap0LoG1zE`）签名，公钥在 `signing\Ap0LoG1zE-CodeSigning.cer`。自签名只证明“同一把本机私钥签的”，不是可信发行身份；其他电脑默认不信任，SmartScreen 仍可能提示（微软文档：自签名与未签名的 SmartScreen 行为相同）。Claude 星形图标是 Anthropic 的标识，仅用于本机识别，本项目与 Anthropic 无关联。
 
 ## 注意
 

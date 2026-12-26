@@ -50,7 +50,7 @@ namespace ClaudeGuard
             AddItem("打开运行日志", delegate { OpenLog(); });
             AddItem("退出 ClaudeGuard（保留直连封锁）", delegate { ExitGuard(true); });
             icon = new NotifyIcon();
-            icon.Icon = iconGray;
+            icon.Icon = balloonGlyph != null ? balloonGlyph : iconGray;
             icon.Text = "ClaudeGuard 正在启动";
             icon.ContextMenuStrip = menu;
             icon.Visible = true;

@@ -69,16 +69,26 @@ namespace ClaudeGuard
             }
             if (hasUnblock)
             {
-                Firewall.RemoveBlock(cfg);
-                GuardLog.Write("unblock requested by command line");
-                return 0;
+                bool ok = Firewall.RemoveBlock(cfg);
+                GuardLog.Write("unblock requested by command line ok=" + ok);
+                return ok ? 0 : 1;
             }
             if (hasCheck)
             {
-                GuardHealth h = HealthChecker.Check(cfg);
-                string outPath = ArgValue(args, "--out") ?? Path.Combine(GuardPaths.AppData, "check-once.json");
-                File.WriteAllText(outPath, new JavaScriptSerializer().Serialize(h), new UTF8Encoding(false));
-                return h.healthy ? 0 : 3;
+                try
+                {
+                    GuardHealth h = HealthChecker.Check(cfg);
+                    string outPath = ArgValue(args, "--out") ?? Path.Combine(GuardPaths.AppData, "check-once.json");
+                    string outDir = Path.GetDirectoryName(outPath);
+                    if (!string.IsNullOrEmpty(outDir)) Directory.CreateDirectory(outDir);
+                    File.WriteAllText(outPath, new JavaScriptSerializer().Serialize(h), new UTF8Encoding(false));
+                    return h.healthy ? 0 : 3;
+                }
+                catch (Exception ex)
+                {
+                    GuardLog.Write("check-once failed: " + ex);
+                    return 5;
+                }
             }
             if (hasService)
             {

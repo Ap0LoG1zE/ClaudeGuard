@@ -24,6 +24,7 @@ namespace ClaudeGuard
         private bool blockRulesReady = false;
         private string directLockSignature = "";
         private DateTime nextDirectLockCheckUtc = DateTime.MinValue;
+        private DateTime nextBlockApplyUtc = DateTime.MinValue;
 
         public GuardEngine(GuardConfig config) { this.cfg = config; }
 
@@ -171,12 +172,14 @@ namespace ClaudeGuard
                         {
                             List<string> targetsNow = Firewall.DirectLockTargets(cfg);
                             string signatureNow = string.Join("|", targetsNow.ToArray());
-                            if (!DirectLockApplied || signatureNow != directLockSignature)
+                            bool needsApply = signatureNow != directLockSignature || (targetsNow.Count > 0 && !DirectLockApplied);
+                            if (needsApply)
                             {
                                 bool wasApplied = DirectLockApplied;
+                                string wasSignature = directLockSignature;
                                 DirectLockApplied = Firewall.ApplyDirectLock(cfg);
                                 directLockSignature = signatureNow;
-                                if (DirectLockApplied != wasApplied || targetsNow.Count > 0)
+                                if (DirectLockApplied != wasApplied || signatureNow != wasSignature)
                                     GuardLog.Write("direct-lock refresh applied=" + DirectLockApplied + " targets=" + signatureNow);
                             }
                             nextDirectLockCheckUtc = DateTime.UtcNow.AddSeconds(10);
@@ -189,10 +192,11 @@ namespace ClaudeGuard
                                 LastChange = DateTime.Now;
                                 GuardLog.Write("BLOCKED: " + string.Join("; ", h.reasons.ToArray()));
                             }
-                            if (!blockRulesReady)
+                            if (!blockRulesReady && DateTime.UtcNow >= nextBlockApplyUtc)
                             {
                                 bool ruleOk = Firewall.ApplyBlock(cfg);
                                 blockRulesReady = ruleOk;
+                                nextBlockApplyUtc = ruleOk ? DateTime.MinValue : DateTime.UtcNow.AddSeconds(10);
                                 GuardLog.Write("block rules applied=" + ruleOk);
                             }
                             int killed = Firewall.TerminateTargets(cfg);

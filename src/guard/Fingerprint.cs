@@ -142,15 +142,22 @@ namespace ClaudeGuard
         private static bool AnyFont(List<string> fontNames, string[] fonts, out List<string> hit)
         {
             hit = new List<string>();
+            HashSet<string> installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string raw in fontNames)
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                string name = raw;
+                int paren = name.IndexOf('(');
+                if (paren >= 0) name = name.Substring(0, paren);
+                foreach (string part in name.Split(new char[] { '&', ',' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string v = part.Trim();
+                    if (v.Length > 0) installed.Add(v);
+                }
+            }
             foreach (string font in fonts)
             {
-                string f = font.ToLowerInvariant();
-                bool found = false;
-                foreach (string name in fontNames)
-                {
-                    if (name.IndexOf(f, StringComparison.OrdinalIgnoreCase) >= 0) { found = true; break; }
-                }
-                if (found) hit.Add(font);
+                if (installed.Contains(font.Trim())) hit.Add(font);
             }
             return hit.Count > 0;
         }
