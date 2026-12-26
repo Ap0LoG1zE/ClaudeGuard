@@ -9,8 +9,8 @@ New-Item -ItemType Directory -Force $bin | Out-Null
 $refs = @('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Web.Extensions.dll') |
     ForEach-Object { '/reference:' + $_ }
 $sources = Get-ChildItem (Join-Path $root 'src\guard') -Filter *.cs | ForEach-Object FullName
-$icon = Join-Path $root 'assets\claude.ico'
-if (-not (Test-Path -LiteralPath $icon)) { throw 'assets\claude.ico not found' }
+$icon = Join-Path $root 'assets\claude-black.ico'
+if (-not (Test-Path -LiteralPath $icon)) { throw 'assets\claude-black.ico not found' }
 $iconArg = '/win32icon:' + $icon
 
 & $csc /nologo /target:winexe /optimize+ /codepage:65001 "/out:$(Join-Path $bin 'ClaudeGuard.exe')" @refs @sources $iconArg

@@ -1,4 +1,4 @@
-# ClaudeGuard 0.1.5
+# ClaudeGuard 0.1.6
 
 Windows 托盘网络出口守护 + 上传文件元数据清理器。
 
@@ -8,7 +8,7 @@ Windows 托盘网络出口守护 + 上传文件元数据清理器。
 - 出口验证超时/无结果只记 warning，不阻断；只有确认出口不在 `allowedCountries`/`allowedRegions` 才阻断（`blockOnUnverifiedEgress` 默认 false）。
 - 异常时用 Windows 防火墙阻断 Edge、Node、Claude 相关进程；防火墙失败时终止目标进程。恢复后移除规则。
 - 自动发现商店/MSIX 版的 Claude Desktop（`Program Files\WindowsApps\Claude_*\app\Claude.exe`）。
-- 使用 Claude 的图标（`assets\claude.ico`，从已安装 Claude Desktop 的图标生成）；托盘仍用绿/红/灰小圆点标示状态。
+- 使用 Claude 的星形图标 + DSH 的深色底（`assets\claude-black.ico`，底色取 DSH `icon.png` 实体区主色 `#2D3139` = RGB 45,49,57）；托盘仍用绿/红/灰小圆点标示状态。橙色原版留在 `assets\claude.ico`。
 - 管理员模式下可在发现时区漂移时自动恢复。
 - 清理上传文件的容器元数据：图片、PDF、Office、音频、视频；不支持的格式进入隔离区，不会原样放行。
 
@@ -49,7 +49,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 python tests\test_sanitizer.py
 ```
 
-0.1.5 的 `ClaudeGuard.exe` 用本地自签名证书（`CN=Ap0LoG1zE`）签名，公钥在 `signing\Ap0LoG1zE-CodeSigning.cer`。自签名只证明“同一把本机私钥签的”，不是可信发行身份；其他电脑默认不信任，SmartScreen 仍可能提示（微软文档：自签名与未签名的 SmartScreen 行为相同）。Claude 图标是 Anthropic 的标识，仅用于本机识别，本项目与 Anthropic 无关联。
+0.1.6 的 `ClaudeGuard.exe` 用本地自签名证书（`CN=Ap0LoG1zE`）签名，公钥在 `signing\Ap0LoG1zE-CodeSigning.cer`。自签名只证明“同一把本机私钥签的”，不是可信发行身份；其他电脑默认不信任，SmartScreen 仍可能提示（微软文档：自签名与未签名的 SmartScreen 行为相同）。Claude 星形图标是 Anthropic 的标识，仅用于本机识别，本项目与 Anthropic 无关联。
 
 ## 注意
 
