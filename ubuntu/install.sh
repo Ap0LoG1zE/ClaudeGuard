@@ -10,7 +10,7 @@ mkdir -p "$base" "$cfg" "$apps" "$HOME/.local/bin"
 cc -Wall -Wextra -O2 restrict.c -o "$base/restrict"
 python3 -m venv "$base/venv"
 "$base/venv/bin/python" -m pip install --only-binary=:all: pypdf==7.4.2
-cp -r config.example.json health.py supervisor.py guard.py probe.py ../src/{sanitize_uploads.py,claudeguard_sanitize} ../LICENSE "$base/"
+cp -r signals.py tray.py icons ../THIRD_PARTY_NOTICES-*.txt config.example.json health.py supervisor.py guard.py probe.py ../src/{sanitize_uploads.py,claudeguard_sanitize} ../LICENSE "$base/"
 if [[ ! -e "$cfg/config.json" ]]; then cp config.example.json "$cfg/config.json"; fi
 cat > "$HOME/.local/bin/claude-guard" <<'EOF'
 #!/bin/bash
@@ -18,8 +18,9 @@ base="$HOME/.local/share/claude-guard"
 exec "$base/venv/bin/python" "$base/guard.py" "$@"
 EOF
 chmod +x "$HOME/.local/bin/claude-guard"
-for mode in desktop check clean; do
+for mode in desktop check clean tray; do
     case "$mode" in
+        tray) name="ClaudeGuard · 守护面板";;
         desktop) name="ClaudeGuard · Claude 桌面版";;
         check) name="ClaudeGuard · 检查出口";;
         clean) name="ClaudeGuard · 清理文件";;
@@ -28,14 +29,14 @@ for mode in desktop check clean; do
 [Desktop Entry]
 Name=$name
 Type=Application
-Icon=claude-desktop
+Icon=$base/icons/cg-healthy.svg
 Exec="$HOME/.local/bin/claude-guard" $mode
 Categories=Utility;
 Terminal=false
 EOF
 done
 mkdir -p "$HOME/.config/systemd/user"
-cp claude-guard.service "$HOME/.config/systemd/user/"
+cp claude-guard*.service "$HOME/.config/systemd/user/"
 if [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ] && [ "$HOME" = "$(getent passwd "$(id -u)" | cut -d: -f6)" ]; then
     systemctl --user daemon-reload
     systemctl --user try-restart claude-guard.service

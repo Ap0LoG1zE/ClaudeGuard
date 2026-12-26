@@ -205,6 +205,14 @@ def clean(paths):
 
 
 async def main(mode="desktop", *args):
+    if mode in ("settings", "details", "signals"):
+        os.execv("/usr/bin/python3", ["python3", str(ROOT / "tray.py"), mode])
+    if mode == "tray":
+        ctl("start", UNIT, "claude-guard-tray.service")
+        return 0
+    if mode == "stop":
+        ctl("stop", UNIT)
+        return 0
     if mode == "_inside":
         return await inside(args[0], args[1:])
     if mode == "clean":
@@ -219,7 +227,7 @@ async def main(mode="desktop", *args):
         print(json.dumps(status(), ensure_ascii=False, indent=2))
         return 0
     if mode == "refresh":
-        ctl("reload", UNIT)
+        ctl("reload-or-restart", UNIT)
         return 0
     if mode not in ("check", "desktop", "code", "test", "run"):
         raise ValueError("未知命令")
