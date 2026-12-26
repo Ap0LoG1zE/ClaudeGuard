@@ -1,0 +1,7 @@
+{
+  "proxy_port": 7897,
+  "tun": "Mihomo",
+  "allowed_countries": [],
+  "system_timezone": "",
+  "check_seconds": 30
+}

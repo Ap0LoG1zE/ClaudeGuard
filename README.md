@@ -1,5 +1,7 @@
 # ClaudeGuard
 
+> **Ubuntu 用户** 请查看 [Ubuntu 安装与防护范围](ubuntu/README.md)。下文是 Windows 版说明。
+
 **Windows 上的 Claude 出口守护 + 上传前文件清理工具。**
 
 它盯着本机代理、TUN、系统代理、时区和出口 IP；环境不对时暂停受保护的 Edge / Node / Claude 进程，恢复后再放行。另带一个清理图片、文档和媒体元数据的小工具。
