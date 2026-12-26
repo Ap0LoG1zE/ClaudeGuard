@@ -4,7 +4,7 @@
 
 它盯着本机代理、TUN、系统代理、时区和出口 IP；环境不对时暂停受保护的 Edge / Node / Claude 进程，恢复后再放行。另带一个清理图片、文档和媒体元数据的小工具。
 
-[下载最新版](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/latest) · [更新日志](CHANGELOG.md) · [配置示例](config.example.json)
+[下载最新版](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/latest) · [更新日志](CHANGELOG.md) · [配置示例](config.example.json) · [故障排查](docs/TROUBLESHOOTING.md) · [环境配置 Skill](skills/claude-local-env/SKILL.md)
 
 ## 能做什么
 
@@ -36,6 +36,8 @@
 ```
 
 **不会自动打开 Claude，也不会开机自启。** 退出：托盘右键 →“退出 ClaudeGuard（保留直连封锁）”。
+
+出问题先看 `runtime\logs\guard-YYYYMMDD.log` 和 `stack-YYYYMMDD.log`（托盘右键“打开运行日志”）；常见状态、reasons 和修复方法见 [故障排查](docs/TROUBLESHOOTING.md)。给 AI agent 的环境配置步骤见 [claude-local-env](skills/claude-local-env/SKILL.md)。
 
 ## 配置
 

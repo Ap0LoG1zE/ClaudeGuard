@@ -2,6 +2,12 @@
 
 > 0.1.10 / 0.1.11 是 0.1.12 之前的中间构建（0.1.10 的防火墙方向有 bug，0.1.11 修正），未单独发布；其余版本对应 GitHub Releases。
 
+## 0.2.0
+
+- 新增 `docs/TROUBLESHOOTING.md`：状态说明、常见 reasons、Clash 重复启动、DNS/时区回弹、清理器、直连锁与日志位置。
+- README 保持简短，加入故障排查、日志和 skill 的入口。
+- 仓库加入 `skills/claude-local-env/` 环境配置 skill（含 `references/commands.md`）；这是给其他 AI agent 按步骤配置 Windows / Clash / ClaudeGuard 用的。
+
 ## 0.1.20
 
 - `--start-stack` 在非管理员启动时先以管理员身份重启自身；整个启动链以管理员权限运行，避免低完整性目录里的守护进程看不到已运行的 Clash、或写不了 Clash 配置/低权限重启问题。
