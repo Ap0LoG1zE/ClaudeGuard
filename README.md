@@ -21,7 +21,7 @@
 
 1. 从 [Releases](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/latest) 下载 release zip，解压到任意本地目录（不要只拿单个 exe，启动链需要同包的 `scripts/`）。
 2. 如果第一次启动，`--start-stack` 会从 `config.example.json` 生成 `runtime\config.json`。按自己的代理修改配置（见下一节）。
-3. 运行：
+3. 运行（一开始就会请求管理员权限）：
 
    ```powershell
    .\bin\ClaudeGuard.exe --start-stack

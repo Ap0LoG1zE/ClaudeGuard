@@ -204,13 +204,17 @@ function Test-TunAdapter([string]$name) {
     return ($ip -ne $null)
 }
 
+function Test-ClashReady([string]$proxyHost, [int]$port, [string]$tunName, [bool]$needTun, [bool]$needSystemProxy) {
+    if (-not (Test-LocalPort $proxyHost $port)) { return $false }
+    if ($needSystemProxy -and -not (Test-SystemProxy $proxyHost $port)) { return $false }
+    if ($needTun -and -not (Test-TunAdapter $tunName)) { return $false }
+    return $true
+}
+
 function Wait-ClashReady([string]$proxyHost, [int]$port, [string]$tunName, [bool]$needTun, [bool]$needSystemProxy, [int]$seconds) {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     while ($sw.Elapsed.TotalSeconds -lt $seconds) {
-        $portOk = Test-LocalPort $proxyHost $port
-        $sysOk = (-not $needSystemProxy) -or (Test-SystemProxy $proxyHost $port)
-        $tunOk = (-not $needTun) -or (Test-TunAdapter $tunName)
-        if ($portOk -and $sysOk -and $tunOk) { return $true }
+        if (Test-ClashReady $proxyHost $port $tunName $needTun $needSystemProxy) { return $true }
         Start-Sleep -Milliseconds 700
     }
     Write-Log ('Clash 未就绪：port=' + (Test-LocalPort $proxyHost $port) + ' needSystemProxy=' + $needSystemProxy + ' systemProxy=' + (Test-SystemProxy $proxyHost $port) + ' needTun=' + $needTun + ' tun=' + (Test-TunAdapter $tunName))
@@ -227,11 +231,13 @@ function Test-GuardHealthy([DateTime]$since) {
 }
 
 function Start-GuardElevated {
-    Write-Log 'ClaudeGuard：请求管理员权限（UAC 点是）'
+    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if ($isAdmin) { Write-Log 'ClaudeGuard：以管理员启动' }
+    else { Write-Log 'ClaudeGuard：请求管理员权限（UAC 点是）' }
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $guardExe
     $psi.Arguments = '--tray --config "' + $cfgPath + '"'
-    $psi.Verb = 'runas'
+    if (-not $isAdmin) { $psi.Verb = 'runas' }
     $psi.UseShellExecute = $true
     $psi.WindowStyle = 'Hidden'
     [void][System.Diagnostics.Process]::Start($psi)
@@ -267,7 +273,9 @@ try {
         Start-Sleep -Milliseconds 700
         $clashRunning = @(Get-ClashProcesses $clash)
     }
-    if ($clashRunning.Count -eq 0) {
+    if ($clashRunning.Count -eq 0 -and -not $changed -and (Test-ClashReady $proxyHost $port $tunName $needTun $needSystemProxy)) {
+        Write-Log 'Clash Verge：已在运行（端口/代理/TUN 已就绪）'
+    } elseif ($clashRunning.Count -eq 0) {
         Start-Process -FilePath $clash -WorkingDirectory (Split-Path -Parent $clash)
         Write-Log 'Clash Verge：已启动（静默启动配置 => 轻量模式）'
     } else {
