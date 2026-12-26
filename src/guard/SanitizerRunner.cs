@@ -41,8 +41,16 @@ namespace ClaudeGuard
             psi.StandardErrorEncoding = Encoding.UTF8;
             using (Process p = Process.Start(psi))
             {
-                string err = p.StandardError.ReadToEndAsync().Result;
-                if (!p.WaitForExit(timeoutMs)) { try { p.Kill(); } catch { } throw new TimeoutException("sanitizer timeout"); }
+                var outTask = p.StandardOutput.ReadToEndAsync();
+                var errTask = p.StandardError.ReadToEndAsync();
+                if (!p.WaitForExit(timeoutMs))
+                {
+                    try { p.Kill(); } catch { }
+                    try { p.WaitForExit(2000); } catch { }
+                    throw new TimeoutException("sanitizer timeout");
+                }
+                string err = errTask.Result;
+                string stdout = outTask.Result;
                 if (p.ExitCode != 0) throw new Exception("sanitizer exit=" + p.ExitCode + " " + err.Trim());
                 return p.ExitCode;
             }
@@ -67,6 +75,14 @@ namespace ClaudeGuard
         public static void InboxLoop(GuardConfig cfg, Func<bool> stopping)
         {
             EnsureDirs();
+            if (string.IsNullOrWhiteSpace(cfg.pythonExe) || !File.Exists(cfg.pythonExe) ||
+                string.IsNullOrWhiteSpace(cfg.sanitizerScript) || !File.Exists(cfg.sanitizerScript))
+            {
+                GuardLog.Write("inbox cleanup disabled: sanitizer pythonExe/sanitizerScript is not configured");
+                return;
+            }
+            int sleep = Math.Max(1000, cfg.inboxPollMs);
+            bool failing = false;
             while (!stopping())
             {
                 try
@@ -74,9 +90,15 @@ namespace ClaudeGuard
                     string report = Path.Combine(Reports, "inbox-last.json");
                     RunPython(cfg, "inbox --inbox " + Quote(Inbox) + " --originals " + Quote(Originals) +
                         " --cleaned " + Quote(Cleaned) + " --quarantine " + Quote(Quarantine) + " --json-out " + Quote(report), 600000);
+                    if (failing) { GuardLog.Write("inbox worker recovered"); failing = false; }
+                    sleep = Math.Max(1000, cfg.inboxPollMs);
                 }
-                catch (Exception ex) { GuardLog.Write("inbox worker: " + ex.Message); }
-                Thread.Sleep(Math.Max(1000, cfg.inboxPollMs));
+                catch (Exception ex)
+                {
+                    if (!failing) { GuardLog.Write("inbox worker: " + ex.Message); failing = true; }
+                    sleep = Math.Min(60000, Math.Max(1000, sleep * 2));
+                }
+                Thread.Sleep(sleep);
             }
         }
     }

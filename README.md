@@ -1,21 +1,22 @@
-# ClaudeGuard 0.1.14
+# ClaudeGuard 0.1.15
 
 Windows 托盘网络出口守护 + 上传文件元数据清理器。
 
 ## 功能
 
-- 每 1.5 秒检查本地代理端口、TUN 网卡、系统时区和全局 IPv6；远程出口每 30 秒检查一次并缓存上次结果。
-- 出口验证超时/无结果只记 warning，不阻断；只有确认出口不在 `allowedCountries`/`allowedRegions` 才阻断（`blockOnUnverifiedEgress` 默认 false）。
-- 异常时用 Windows 防火墙阻断 Edge、Node、Claude 相关进程；防火墙失败时终止目标进程。恢复后移除规则。
-- 自动发现商店/MSIX 版的 Claude Desktop（`Program Files\WindowsApps\Claude_*\app\Claude.exe`）。
+- 本地检查每 1.5 秒一次（代理端口、TUN 网卡、系统时区、全局 IPv6），不等待网络探测；远程出口在后台每 30 秒检查一次并缓存上次结果。
+- 出口验证超时/无结果只记 warning，不阻断；只有确认出口不在 `allowedCountries`/`allowedRegions` 才阻断（`blockOnUnverifiedEgress` 默认 false）。Guard 启动后第一次出口结果出来前按 `egress_check_pending` 阻断。
+- 异常时添加临时 Windows 防火墙出站阻断规则，并反复关闭受保护的 Edge、Node、Claude 程序（Windows 防火墙不拦 loopback，单靠规则会被本地代理绕过）。规则写入或清理失败会重试并保持阻断状态；恢复后移除规则，被关闭的程序需手动重开。
+- 自动发现商店/MSIX 版的 Claude Desktop，并把安装包 `app` 目录下的全部 exe 纳入临时阻断、进程终止与常驻直连封锁。
 - 使用 **B 方案**图标：Claude 星形 + 白底（DSH 的 `#FBFBFB`）+ 细深色边；星形/边框取 DSH `icon.png` 的主色 `#2D3139` = RGB 45,49,57。`assets\claude-white.ico` 是 exe/托盘用的图标；橙色原版 `assets\claude.ico` 与黑底版 `assets\claude-black.ico` 留着。托盘仍用绿/红/灰小圆点标示状态。
 - 0.1.12 修图标几何：0.1.9–0.1.11 的 B 图标底用了 DSH 的 alpha（bbox 7..249，四周缩了 7px），不是 Claude 原logo 的满幅轮廓；现在底色/圆角/尺寸/位置直接取 Claude `Square44x44Logo.targetsize-256.png` 的 alpha（bbox 0..256），星形仍用原 Claude 星形的位置/大小，只把橙色换成 `#FBFBFB` 白底并加细 `#2D3139` 边。
 - 0.1.12 去掉自动打开 Claude：启动链只准备 Clash/TUN + ClaudeGuard，环境 healthy 后由 Guard 托盘气泡提示“环境正常，可以打开 Claude Desktop”，不会自动启动或前置 Claude。已删除 Startup 的 `ClaudeGuard.lnk`，不再随 Windows 开机自启动；只保留桌面 `ClaudeGuard.lnk` 手动入口。
-- 0.1.13 托盘图标改用 Claude 自带的透明底 `Tray-Win32-Dark.ico`（深色任务栏=白星）/ `Tray-Win32.ico`（浅色任务栏=黑星）图标，只保留中心星形，不再带 B 方案的白色底和边；EXE/桌面快捷方式仍是 B 图标。状态点绘制逻辑和位置保持原样。
+- 0.1.13 托盘图标改用 Claude 自带的透明底 `Tray-Win32-Dark.ico`（深色任务栏=白星）/ `Tray-Win32.ico`（浅色任务栏=黑星）图标，只保留中心星形，不再带 B 方案的白色底和边；EXE/桌面快捷方式仍是 B 图标。状态点绘制逻辑和位置保持原样。托盘气泡通知使用同一星形图标，不带状态点。
 - 0.1.14：去掉托盘“环境正常”气泡里的冗余解释，只保留“环境检查通过，现在可以打开 Claude Desktop。”；用户可见文案不写版本更新说明，规则归档在独立 skill `user-usage-habits`（用户使用习惯）。
 - 0.1.8：`status.json` 的 `fingerprint` 静态复刻 [LinXiaoTao/FuckClaude](https://github.com/LinXiaoTao/FuckClaude) 的 CN 权重十项（时区、时区偏移、浏览器语言、Intl locale、中文字体、国产厂商字体、WebRTC 设置、国产浏览器、设备厂牌、Emoji）。**只报告，不参与阻断**；不启动浏览器：语言/Intl 取 Edge 策略/Local State，WebRTC 取 Edge Preferences，字体取 Windows 字体注册表 + InstalledFontCollection。它是对网页检测的静态近似，不是网页实测，WebRTC 也没做实时 ICE/STUN。权重/字体表来自 MIT-FC 1.0 的 FuckClaude，许可在 `THIRD_PARTY_NOTICES-FuckClaude.txt`。
-- 0.1.10：常驻直连封锁（`lockClaudeDirect=true`）。管理员启动时为所有名为 `claude*.exe` 的目标（本机为 Claude Desktop 的 `Claude.exe`，并带同目录 `resources\cowork-svc.exe`）添加 `ClaudeGuard-Lock-*` 出站 Block 规则。它与临时 `ClaudeGuard-Block-*` 不同：健康后不会删、退出 Guard 后也保留；Windows Firewall 不拦 loopback，所以 Claude 仍可访问 `127.0.0.1:7897`，非代理直连被挡住。成功/失败反映在 `status.json` 的 `direct_lock` 与日志。设 `lockClaudeDirect=false` 并重启管理员 Guard 可移除；也可运行 `ClaudeGuard.exe --unlock-direct-lock --config runtime\config.json`。没有锁 Edge/Node。
+- 0.1.10：常驻直连封锁（`lockClaudeDirect=true`）。管理员启动时为 Claude 安装目录里的全部 exe（含 `cowork-svc.exe`、`claude-ssh-*.exe`、`chrome-native-host.exe`、`github-mcp-server.exe` 等，不含 Edge/Node）添加 `ClaudeGuard-Lock-*` 出站 Block 规则，每 10 秒复查安装目录并在 Claude 更新后重建规则。它与临时 `ClaudeGuard-Block-*` 不同：健康后不会删、退出 Guard 后也保留；Windows Firewall 不拦 loopback，所以 Claude 仍可访问 `127.0.0.1:7897`，非代理直连被挡住。成功/失败反映在 `status.json` 的 `direct_lock` 与日志。设 `lockClaudeDirect=false` 并重启管理员 Guard 可移除；也可运行 `ClaudeGuard.exe --unlock-direct-lock --config runtime\config.json`。
 - 0.1.11 修复严重 bug：COM `HNetCfg.FwRule.Direction` 之前设为 1，实际是 **Inbound**；改成 2（Outbound）后 `ClaudeGuard-Block-*` / `ClaudeGuard-Lock-*` 才真正阻止出站。旧版本的 block 规则不能当作已生效。
+- 0.1.15：出口探测移到后台线程，本地检查不再被网络超时阻塞；阻断/清理结果与实际规则状态一致，失败会重试而不是误报已恢复；退出后 `status.json` 写入 `stopped`。清理器修复 stdout/stderr 死锁与超时、缺失 Python 配置时刷日志；系统代理改为按主机和端口精确匹配；托盘限制单实例。`--start-stack` 改为直接以管理员启动 `ClaudeGuard.exe --tray --config ...`，首次运行自动生成 `runtime\config.json`；构建脚本自动用当前用户的代码签名证书签名。
 - 管理员模式下可在发现时区漂移时自动恢复。
 - 清理上传文件的容器元数据：图片、PDF、Office、音频、视频；不支持的格式进入隔离区，不会原样放行。
 
@@ -30,14 +31,14 @@ Copy-Item config.example.json runtime\config.json   # 按需修改端口、TUN �
 .\bin\ClaudeGuard.exe --unblock --config .\runtime\config.json
 ```
 
-`--service` 为实验模式。托盘右键可清理文件、打开 cleaned/inbox/quarantine 目录或“解除拦截并退出”。
+`--service` 为实验模式。托盘右键可清理文件、打开 cleaned/inbox/quarantine 目录或“退出 ClaudeGuard（保留直连封锁）”。
 配置项见 `config.example.json`；`pythonExe` 与 `sanitizerScript` 使用绝对路径。
 
 `egressCheckIntervalMs` 是远程出口检测间隔（默认 30000）。主端点 `egressEndpoints` 失败时才尝试 `fallbackEgressEndpoints`；其余检查仍按 `pollIntervalMs` 进行。
 
 缺证据不拦截：`blockOnUnverifiedEgress=false` 时 `proxy_egress_unverified` / `direct_app_egress_unverified_via_tun` 记为 warning；设为 true 可恢复旧的 fail-closed 行为。
 
-**`ClaudeGuard.exe --start-stack`** 是完整启动链入口（快捷方式直接指向 exe，不再指向 powershell.exe）：它启动 `scripts\start_stack.ps1` → 自动检测 Clash Verge（不硬编码路径；检测不到会弹出文件选择框，并把用户选的路径记到 `runtime\clash-verge.path`）→ 确保 `verge.yaml` 的静默启动（启动即轻量模式）/系统代理/TUN 为 on → 等本机端口、系统代理、TUN 全部就绪 → 以管理员启动 ClaudeGuard 并等 `status.json` 的 `healthy=true`。**它不再启动 Claude Desktop**；健康后由 ClaudeGuard 托盘弹出“环境正常，可以打开 Claude Desktop”的气泡。只保留桌面 `ClaudeGuard.lnk`（UAC 仍会提示一次）；Startup 自启动项已删除；`Claude.lnk` 仍直接启动 Claude Desktop。
+**`ClaudeGuard.exe --start-stack`** 是完整启动链入口（快捷方式直接指向 exe，不再指向 powershell.exe）：它启动 `scripts\start_stack.ps1` → 首次运行从 `config.example.json` 生成 `runtime\config.json` → 自动检测 Clash Verge（不硬编码路径；检测不到会弹出文件选择框，并把用户选的路径记到 `runtime\clash-verge.path`）→ 确保 `verge.yaml` 的静默启动（启动即轻量模式）/系统代理/TUN 为 on → 等本机端口、系统代理、TUN 全部就绪 → 以管理员直接启动 `ClaudeGuard.exe --tray --config ...` 并等 `status.json` 的 `healthy=true`。**它不再启动 Claude Desktop**；健康后由 ClaudeGuard 托盘弹出“环境正常，可以打开 Claude Desktop”的气泡。只保留桌面 `ClaudeGuard.lnk`（UAC 仍会提示一次）；Startup 自启动项已删除；`Claude.lnk` 仍直接启动 Claude Desktop。
 
 ## 元数据清理器
 
@@ -56,7 +57,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 python tests\test_sanitizer.py
 ```
 
-0.1.14 的 `ClaudeGuard.exe` 用本地自签名证书（`CN=Ap0LoG1zE`）签名，公钥在 `signing\Ap0LoG1zE-CodeSigning.cer`。自签名只证明“同一把本机私钥签的”，不是可信发行身份；其他电脑默认不信任，SmartScreen 仍可能提示（微软文档：自签名与未签名的 SmartScreen 行为相同）。Claude 星形图标是 Anthropic 的标识，仅用于本机识别，本项目与 Anthropic 无关联。
+0.1.15 的 `ClaudeGuard.exe` 用本地自签名证书（`CN=Ap0LoG1zE`）签名，公钥在 `signing\Ap0LoG1zE-CodeSigning.cer`。自签名只证明“同一把本机私钥签的”，不是可信发行身份；其他电脑默认不信任，SmartScreen 仍可能提示（微软文档：自签名与未签名的 SmartScreen 行为相同）。Claude 星形图标是 Anthropic 的标识，仅用于本机识别，本项目与 Anthropic 无关联。
 
 ## 注意
 

@@ -18,6 +18,8 @@ namespace ClaudeGuard
         private readonly System.Windows.Forms.Timer uiTimer;
         private readonly SynchronizationContext ui;
         private readonly Icon iconGreen, iconRed, iconGray;
+        private readonly Icon balloonGlyph;
+        private DateTime balloonIconUntilUtc = DateTime.MinValue;
         private volatile bool quitting = false;
         private string lastKey = "";
         private bool hadFirst = false;
@@ -28,6 +30,7 @@ namespace ClaudeGuard
             cfg = config;
             ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
             SanitizerRunner.EnsureDirs();
+            balloonGlyph = LoadTrayGlyph();
             iconGreen = MakeIcon(Color.FromArgb(34, 197, 94));
             iconRed = MakeIcon(Color.FromArgb(239, 68, 68));
             iconGray = MakeIcon(Color.FromArgb(148, 163, 184));
@@ -45,7 +48,7 @@ namespace ClaudeGuard
             AddItem("打开隔离区（未安全清理）", delegate { OpenFolder(SanitizerRunner.Quarantine); });
             menu.Items.Add(new ToolStripSeparator());
             AddItem("打开运行日志", delegate { OpenLog(); });
-            AddItem("解除拦截并退出", delegate { ExitGuard(true); });
+            AddItem("退出 ClaudeGuard（保留直连封锁）", delegate { ExitGuard(true); });
             icon = new NotifyIcon();
             icon.Icon = iconGray;
             icon.Text = "ClaudeGuard 正在启动";
@@ -154,7 +157,12 @@ namespace ClaudeGuard
         private void ShowDetails()
         {
             GuardHealth h = engine.Last;
-            string state = h.checkedAt.Length == 0 ? "正在检测" : (h.healthy ? (h.warnings.Count > 0 ? "已防护（出口未验证）" : "已防护") : (engine.Blocked ? "代理/TUN 异常，已阻断 Claude 出站" : "异常，未提升权限，阻断未生效"));
+            string state;
+            if (h.checkedAt.Length == 0) state = "正在检测";
+            else if (engine.Blocked && h.healthy) state = "阻断规则清理未完成，临时规则仍生效";
+            else if (engine.Blocked) state = "代理/TUN/出口异常，已阻断并关闭受保护程序";
+            else if (h.healthy) state = h.warnings.Count > 0 ? "已防护（出口未验证）" : "已防护";
+            else state = h.admin ? "异常，见日志" : "异常，未提升权限，阻断未生效";
             string fp = "不可用";
             if (h.fingerprint != null && h.fingerprint.available)
             {
@@ -198,6 +206,16 @@ namespace ClaudeGuard
             }
         }
 
+        private void ShowBalloon(int timeout, string title, string text, ToolTipIcon tipIcon)
+        {
+            if (balloonGlyph != null)
+            {
+                icon.Icon = balloonGlyph;
+                balloonIconUntilUtc = DateTime.UtcNow.AddMilliseconds(1200);
+            }
+            icon.ShowBalloonTip(timeout, title, text, tipIcon);
+        }
+
         private void RefreshUi()
         {
             GuardHealth h = engine.Last;
@@ -205,10 +223,11 @@ namespace ClaudeGuard
             string text;
             Icon use;
             if (h.checkedAt.Length == 0) { key = "starting"; text = "ClaudeGuard: 正在检测"; use = iconGray; }
+            else if (engine.Blocked) { key = "blocked"; text = h.healthy ? "ClaudeGuard: 临时阻断规则清理失败 · 仍在限制出站" : "ClaudeGuard: 已阻断并关闭受保护程序 · " + (h.reasons.Count > 0 ? h.reasons[0] : "unhealthy"); use = iconRed; }
             else if (h.healthy && engine.Running) { key = "protected"; text = "ClaudeGuard: 已防护 · 可打开 Claude" + (h.warnings.Count > 0 ? " · 出口未验证" : " · " + h.proxy.country + "/" + h.proxy.region); use = iconGreen; }
-            else if (engine.Blocked) { key = "blocked"; text = "ClaudeGuard: 已阻断 Claude 出站 · " + (h.reasons.Count > 0 ? h.reasons[0] : "unhealthy"); use = iconRed; }
-            else { key = "unarmed"; text = "ClaudeGuard: 未受保护 · 需要管理员"; use = iconGray; }
-            icon.Icon = use;
+            else if (!h.admin) { key = "unarmed"; text = "ClaudeGuard: 未受保护 · 需要管理员"; use = iconGray; }
+            else { key = "unhealthy"; text = "ClaudeGuard: 未受保护 · 检查异常，见日志"; use = iconGray; }
+            if (DateTime.UtcNow >= balloonIconUntilUtc) icon.Icon = use;
             icon.Text = text.Length > 63 ? text.Substring(0, 63) : text;
             statusItem.Text = text.Length > 70 ? text.Substring(0, 70) : text;
             if (key != lastKey)
@@ -216,13 +235,16 @@ namespace ClaudeGuard
                 if (key == "protected" && !readyNotified)
                 {
                     readyNotified = true;
-                    icon.ShowBalloonTip(5000, "ClaudeGuard 环境正常", "环境检查通过，现在可以打开 Claude Desktop。", ToolTipIcon.Info);
+                    if (h.warnings.Count > 0)
+                        ShowBalloon(5000, "ClaudeGuard 出口未验证", "本地检查通过，但出口验证暂无结果。请先确认网络出口，再打开 Claude Desktop。", ToolTipIcon.Warning);
+                    else
+                        ShowBalloon(5000, "ClaudeGuard 环境正常", "环境检查通过，现在可以打开 Claude Desktop。", ToolTipIcon.Info);
                 }
                 else if (hadFirst)
                 {
-                    if (key == "blocked") icon.ShowBalloonTip(5000, "ClaudeGuard 已阻断 Claude 出站", "代理或 TUN 健康检查失败，Edge / Claude 相关程序已临时禁止出网。\r\n" + (h.reasons.Count > 0 ? h.reasons[0] : ""), ToolTipIcon.Warning);
-                    else if (key == "protected") icon.ShowBalloonTip(3000, "ClaudeGuard 已恢复防护", h.warnings.Count > 0 ? "本地检查通过；出口验证暂无结果。" : "代理出口验证通过，已解除临时阻断。", ToolTipIcon.Info);
-                    else if (key == "unarmed") icon.ShowBalloonTip(5000, "ClaudeGuard 未提升权限", "当前只能监测，无法写入防火墙阻断规则。", ToolTipIcon.Warning);
+                    if (key == "blocked") ShowBalloon(5000, "ClaudeGuard 已阻断 Claude 出站", "代理、TUN 或出口检查未通过，受保护的 Edge / Claude 程序已关闭。\r\n" + (h.reasons.Count > 0 ? h.reasons[0] : ""), ToolTipIcon.Warning);
+                    else if (key == "protected") ShowBalloon(3000, "ClaudeGuard 已恢复防护", h.warnings.Count > 0 ? "本地检查通过；出口验证暂无结果。被关闭的程序请手动重新打开。" : "代理出口验证通过，已恢复防护。被关闭的程序请手动重新打开。", ToolTipIcon.Info);
+                    else if (key == "unarmed") ShowBalloon(5000, "ClaudeGuard 未提升权限", "当前只能监测，无法写入防火墙阻断规则。", ToolTipIcon.Warning);
                 }
                 hadFirst = true;
                 lastKey = key;
@@ -231,7 +253,7 @@ namespace ClaudeGuard
 
         private void ExitGuard(bool ask)
         {
-            if (ask && MessageBox.Show("退出会解除 ClaudeGuard 当前设置的防火墙阻断规则，并停止代理健康监测。\r\n确定退出？", "ClaudeGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (ask && MessageBox.Show("退出会停止代理健康监测并移除临时阻断规则。\r\n常驻直连封锁（ClaudeGuard-Lock-*）仍保留，Claude Desktop 仍只能经本地代理联网。\r\n如需一并解除，可在退出后运行 ClaudeGuard.exe --unlock-direct-lock。\r\n确定退出？", "ClaudeGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             quitting = true;
             uiTimer.Stop();
             engine.Stop(true);

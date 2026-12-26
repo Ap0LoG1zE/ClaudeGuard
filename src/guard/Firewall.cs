@@ -10,6 +10,19 @@ namespace ClaudeGuard
 {
     public static class Firewall
     {
+        private static void AddClaudeTree(string root, List<string> c)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(root)) return;
+                string app = Path.Combine(root, "app");
+                string scan = Directory.Exists(app) ? app : root;
+                foreach (string exe in Directory.EnumerateFiles(scan, "*.exe", SearchOption.AllDirectories))
+                    c.Add(exe);
+            }
+            catch { }
+        }
+
         public static List<string> Targets(GuardConfig cfg)
         {
             List<string> c = new List<string>();
@@ -42,8 +55,7 @@ namespace ClaudeGuard
                 {
                     foreach (string d in Directory.GetDirectories(winApps, "Claude_*"))
                     {
-                        c.Add(Path.Combine(d, @"app\Claude.exe"));
-                        c.Add(Path.Combine(d, @"app\claude.exe"));
+                        AddClaudeTree(d, c);
                     }
                 }
             }
@@ -60,8 +72,7 @@ namespace ClaudeGuard
                             {
                                 string loc = sk.GetValue("InstalledLocation") as string;
                                 if (string.IsNullOrEmpty(loc) || loc.IndexOf("\\WindowsApps\\Claude_", StringComparison.OrdinalIgnoreCase) < 0) continue;
-                                c.Add(Path.Combine(loc, @"app\Claude.exe"));
-                                c.Add(Path.Combine(loc, @"app\claude.exe"));
+                                AddClaudeTree(loc, c);
                             }
                         }
                     }
@@ -157,6 +168,11 @@ namespace ClaudeGuard
         public static bool ApplyBlock(GuardConfig cfg)
         {
             Dictionary<string, string> rules = PlannedRules(cfg);
+            if (rules.Count == 0)
+            {
+                GuardLog.Write("block skipped: no target executables found");
+                return false;
+            }
             bool all = true;
             try { File.WriteAllLines(GuardPaths.RuleState, rules.Keys, new UTF8Encoding(false)); } catch { }
             foreach (KeyValuePair<string, string> kv in rules)
@@ -174,7 +190,7 @@ namespace ClaudeGuard
             return all;
         }
 
-        public static void RemoveBlock(GuardConfig cfg)
+        public static bool RemoveBlock(GuardConfig cfg)
         {
             HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string n in PlannedRules(cfg).Keys) names.Add(n);
@@ -182,13 +198,17 @@ namespace ClaudeGuard
             {
                 try { foreach (string n in File.ReadAllLines(GuardPaths.RuleState)) if (!string.IsNullOrWhiteSpace(n)) names.Add(n.Trim()); } catch { }
             }
+            bool all = true;
             foreach (string n in names)
             {
                 bool ok = ComRemoveRule(n);
                 if (!ok) ok = Netsh("advfirewall firewall delete rule name=\"" + n + "\"");
                 if (ok) GuardLog.Write("removed block rule " + n);
+                else all = false;
             }
-            try { File.Delete(GuardPaths.RuleState); } catch { }
+            if (all) { try { File.Delete(GuardPaths.RuleState); } catch { } }
+            if (!all) GuardLog.Write("temporary block cleanup incomplete");
+            return all;
         }
 
         public static string LockRuleName(string path)
@@ -211,17 +231,9 @@ namespace ClaudeGuard
             foreach (string t in Targets(cfg))
             {
                 string leaf = Path.GetFileName(t);
-                if (leaf.IndexOf("claude", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (string.Equals(leaf, "msedge.exe", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(leaf, "node.exe", StringComparison.OrdinalIgnoreCase)) continue;
                 if (seen.Add(t)) result.Add(t);
-                if (string.Equals(leaf, "Claude.exe", StringComparison.OrdinalIgnoreCase))
-                {
-                    try
-                    {
-                        string co = Path.Combine(Path.Combine(Path.GetDirectoryName(t), "resources"), "cowork-svc.exe");
-                        if (File.Exists(co) && seen.Add(co)) result.Add(co);
-                    }
-                    catch { }
-                }
             }
             return result;
         }
@@ -235,14 +247,21 @@ namespace ClaudeGuard
             {
                 try { foreach (string n in File.ReadAllLines(GuardPaths.DirectLockState)) if (!string.IsNullOrWhiteSpace(n)) old.Add(n.Trim()); } catch { }
             }
+            bool all = true;
             foreach (string n in old)
             {
                 if (desired.ContainsKey(n)) continue;
                 bool removed = ComRemoveRule(n);
                 if (!removed) removed = Netsh("advfirewall firewall delete rule name=\"" + n + "\"");
                 GuardLog.Write("removed stale direct-lock rule " + n + " ok=" + removed);
+                if (!removed) all = false;
             }
-            bool all = true;
+            if (desired.Count == 0)
+            {
+                if (all) { try { File.Delete(GuardPaths.DirectLockState); } catch { } }
+                GuardLog.Write("direct-lock skipped: no Claude executables found");
+                return false;
+            }
             foreach (KeyValuePair<string, string> kv in desired)
             {
                 ComRemoveRule(kv.Key);

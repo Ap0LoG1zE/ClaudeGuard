@@ -44,6 +44,7 @@ namespace ClaudeGuard
         private static readonly object gate = new object();
         private static FingerprintReport cached;
         private static DateTime cachedUtc = DateTime.MinValue;
+        private static bool refreshing = false;
         private static readonly int CacheSeconds = 60;
 
         private static readonly string[] CnTimezones = {
@@ -363,6 +364,42 @@ namespace ClaudeGuard
                 }
                 cachedUtc = DateTime.UtcNow;
                 return cached;
+            }
+        }
+
+        public static FingerprintReport PeekOrStartRefresh()
+        {
+            lock (gate)
+            {
+                if (cached != null && (DateTime.UtcNow - cachedUtc).TotalSeconds < CacheSeconds) return cached;
+                if (!refreshing)
+                {
+                    refreshing = true;
+                    System.Threading.Tasks.Task.Factory.StartNew(delegate()
+                    {
+                        FingerprintReport report;
+                        try { report = Build(); }
+                        catch (Exception ex)
+                        {
+                            report = new FingerprintReport();
+                            report.available = false;
+                            report.error = ex.Message;
+                            report.checked_at = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:sszzz");
+                        }
+                        lock (gate)
+                        {
+                            cached = report;
+                            cachedUtc = DateTime.UtcNow;
+                            refreshing = false;
+                        }
+                    });
+                }
+                if (cached != null) return cached;
+                FingerprintReport pending = new FingerprintReport();
+                pending.available = false;
+                pending.error = "fingerprint check pending";
+                pending.checked_at = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:sszzz");
+                return pending;
             }
         }
     }

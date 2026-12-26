@@ -16,10 +16,14 @@ namespace ClaudeGuard
         private volatile bool stopping = false;
         public volatile bool Blocked = false;
         public volatile bool DirectLockApplied = false;
+        public volatile bool Stopped = false;
         public volatile bool Running = false;
         public GuardHealth Last = new GuardHealth();
         public DateTime LastChange = DateTime.MinValue;
         private readonly AutoResetEvent wake = new AutoResetEvent(false);
+        private bool blockRulesReady = false;
+        private string directLockSignature = "";
+        private DateTime nextDirectLockCheckUtc = DateTime.MinValue;
 
         public GuardEngine(GuardConfig config) { this.cfg = config; }
 
@@ -41,7 +45,14 @@ namespace ClaudeGuard
             wake.Set();
             if (worker != null && worker.IsAlive) worker.Join(8000);
             Running = false;
-            if (unblock) { Firewall.RemoveBlock(cfg); Blocked = false; }
+            if (unblock)
+            {
+                bool cleaned = Firewall.RemoveBlock(cfg);
+                if (cleaned) { Blocked = false; blockRulesReady = false; }
+                else { Blocked = true; GuardLog.Write("temporary block cleanup incomplete at exit"); }
+            }
+            Stopped = true;
+            WriteStatus(Last);
         }
 
         private void FixTimeZone()
@@ -64,13 +75,23 @@ namespace ClaudeGuard
             {
                 Dictionary<string, object> s = new Dictionary<string, object>();
                 s["tool"] = "ClaudeGuard";
-                s["updated_at"] = h.checkedAt;
-                s["state"] = h.healthy ? "protected" : (h.admin ? "blocked" : "unhealthy_not_enforced");
-                s["healthy"] = h.healthy;
+                s["updated_at"] = Stopped ? DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss.fffzzz") : h.checkedAt;
+                if (Stopped)
+                {
+                    s["state"] = "stopped";
+                    s["healthy"] = false;
+                    s["stopped"] = true;
+                    s["reasons"] = new List<string>(new string[] { "guard_stopped" });
+                }
+                else
+                {
+                    s["state"] = h.healthy ? (Blocked ? "blocked_cleanup_pending" : (h.warnings.Count > 0 ? "protected_unverified" : "protected")) : (h.admin ? "blocked" : "unhealthy_not_enforced");
+                    s["healthy"] = h.healthy;
+                    s["reasons"] = h.reasons;
+                }
                 s["blocked"] = Blocked;
                 s["direct_lock"] = DirectLockApplied;
                 s["admin"] = h.admin;
-                s["reasons"] = h.reasons;
                 s["warnings"] = h.warnings;
                 s["tun_up"] = h.tunUp;
                 s["tun_detail"] = h.tunDetail;
@@ -106,8 +127,11 @@ namespace ClaudeGuard
             {
                 if (cfg.lockClaudeDirect)
                 {
+                    List<string> initialTargets = Firewall.DirectLockTargets(cfg);
+                    directLockSignature = string.Join("|", initialTargets.ToArray());
                     DirectLockApplied = Firewall.ApplyDirectLock(cfg);
-                    GuardLog.Write("direct-lock applied=" + DirectLockApplied + " targets=" + string.Join(",", Firewall.DirectLockTargets(cfg).ToArray()));
+                    nextDirectLockCheckUtc = DateTime.UtcNow.AddSeconds(10);
+                    GuardLog.Write("direct-lock applied=" + DirectLockApplied + " targets=" + directLockSignature);
                 }
                 else
                 {
@@ -118,12 +142,14 @@ namespace ClaudeGuard
             }
             if (admin && cfg.failClosedOnStart)
             {
-                Blocked = Firewall.ApplyBlock(cfg);
-                GuardLog.Write("fail-closed startup block applied=" + Blocked);
-                if (!Blocked)
+                bool applied = Firewall.ApplyBlock(cfg);
+                Blocked = true;
+                blockRulesReady = applied;
+                GuardLog.Write("fail-closed startup block rules=" + applied);
+                if (!applied)
                 {
                     int killed = Firewall.TerminateTargets(cfg);
-                    GuardLog.Write("firewall unavailable at startup; terminated target processes=" + killed);
+                    GuardLog.Write("startup block rules incomplete; terminated targets=" + killed);
                 }
             }
             while (!stopping)
@@ -135,35 +161,67 @@ namespace ClaudeGuard
                     {
                         FixTimeZone();
                     }
-                    GuardHealth h = HealthChecker.Check(cfg);
+                    GuardHealth h = HealthChecker.CheckLocal(cfg);
                     h.admin = admin || h.admin;
-                    if (!admin)
+                    HealthChecker.StartEgressRefresh(cfg, delegate { wake.Set(); });
+                    HealthChecker.ApplyEgressResult(h);
+                    if (admin)
+                    {
+                        if (cfg.lockClaudeDirect && DateTime.UtcNow >= nextDirectLockCheckUtc)
+                        {
+                            List<string> targetsNow = Firewall.DirectLockTargets(cfg);
+                            string signatureNow = string.Join("|", targetsNow.ToArray());
+                            if (!DirectLockApplied || signatureNow != directLockSignature)
+                            {
+                                bool wasApplied = DirectLockApplied;
+                                DirectLockApplied = Firewall.ApplyDirectLock(cfg);
+                                directLockSignature = signatureNow;
+                                if (DirectLockApplied != wasApplied || targetsNow.Count > 0)
+                                    GuardLog.Write("direct-lock refresh applied=" + DirectLockApplied + " targets=" + signatureNow);
+                            }
+                            nextDirectLockCheckUtc = DateTime.UtcNow.AddSeconds(10);
+                        }
+                        if (!h.healthy)
+                        {
+                            if (!Blocked)
+                            {
+                                Blocked = true;
+                                LastChange = DateTime.Now;
+                                GuardLog.Write("BLOCKED: " + string.Join("; ", h.reasons.ToArray()));
+                            }
+                            if (!blockRulesReady)
+                            {
+                                bool ruleOk = Firewall.ApplyBlock(cfg);
+                                blockRulesReady = ruleOk;
+                                GuardLog.Write("block rules applied=" + ruleOk);
+                            }
+                            int killed = Firewall.TerminateTargets(cfg);
+                            if (killed > 0) GuardLog.Write("terminated target processes=" + killed);
+                        }
+                        else if (Blocked || blockRulesReady)
+                        {
+                            bool cleaned = Firewall.RemoveBlock(cfg);
+                            if (cleaned)
+                            {
+                                Blocked = false;
+                                blockRulesReady = false;
+                                LastChange = DateTime.Now;
+                                GuardLog.Write("RECOVERED: egress verified, block rules removed");
+                            }
+                            else
+                            {
+                                Blocked = true;
+                                blockRulesReady = false;
+                                GuardLog.Write("block cleanup incomplete; will retry");
+                            }
+                        }
+                    }
+                    else
                     {
                         h.healthy = false;
                         h.reasons.Add("guard_not_elevated_cannot_enforce_firewall");
                     }
-                    else if (!h.healthy)
-                    {
-                        if (!Blocked)
-                        {
-                            Blocked = true;
-                            bool ruleOk = Firewall.ApplyBlock(cfg);
-                            if (!ruleOk)
-                            {
-                                int killed = Firewall.TerminateTargets(cfg);
-                                GuardLog.Write("firewall unavailable; terminated target processes=" + killed);
-                            }
-                            LastChange = DateTime.Now;
-                            GuardLog.Write("BLOCKED: " + string.Join("; ", h.reasons.ToArray()));
-                        }
-                    }
-                    else if (Blocked)
-                    {
-                        Firewall.RemoveBlock(cfg);
-                        Blocked = false;
-                        LastChange = DateTime.Now;
-                        GuardLog.Write("RECOVERED: egress verified, block rules removed");
-                    }
+                    h.fingerprint = FingerprintChecker.PeekOrStartRefresh();
                     Last = h;
                     WriteStatus(h);
                     if (first || h.healthy != lastHealthy)

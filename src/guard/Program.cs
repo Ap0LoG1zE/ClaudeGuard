@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
@@ -28,7 +29,12 @@ namespace ClaudeGuard
                 {
                     string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
                     string script = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "scripts", "start_stack.ps1"));
-                    if (!File.Exists(script)) return 4;
+                    if (!File.Exists(script))
+                    {
+                        GuardLog.Write("start-stack script missing: " + script);
+                        MessageBox.Show("找不到启动脚本。请从发布包解压后运行，并保留 scripts 文件夹与 ClaudeGuard.exe 的相对位置。", "ClaudeGuard", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        return 4;
+                    }
                     System.Diagnostics.ProcessStartInfo psi = new System.Diagnostics.ProcessStartInfo();
                     psi.FileName = ps;
                     psi.Arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\" -LauncherPid " + System.Diagnostics.Process.GetCurrentProcess().Id;
@@ -85,7 +91,16 @@ namespace ClaudeGuard
             Application.SetCompatibleTextRenderingDefault(false);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += delegate(object s, System.Threading.ThreadExceptionEventArgs e) { GuardLog.Write("ui exception: " + e.Exception.ToString()); };
-            Application.Run(new TrayContext(cfg));
+            bool created = false;
+            using (Mutex mutex = new Mutex(true, @"Local\ClaudeGuardTray", out created))
+            {
+                if (!created)
+                {
+                    MessageBox.Show("ClaudeGuard 已在运行。请使用托盘图标操作。", "ClaudeGuard", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return 0;
+                }
+                Application.Run(new TrayContext(cfg));
+            }
             return 0;
         }
     }

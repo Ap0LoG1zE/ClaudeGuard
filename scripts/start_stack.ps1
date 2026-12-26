@@ -7,8 +7,13 @@ $logDir = Join-Path $runtime 'logs'
 if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Force -Path $logDir | Out-Null }
 $logFile = Join-Path $logDir ('stack-' + (Get-Date -Format 'yyyyMMdd') + '.log')
 $statusPath = Join-Path $runtime 'status.json'
-$guardScript = Join-Path $runtime 'start_guard.ps1'
+$cfgPath = Join-Path $runtime 'config.json'
 $guardExe = Join-Path $root 'bin\ClaudeGuard.exe'
+if (-not (Test-Path -LiteralPath $cfgPath)) {
+    $example = Join-Path $root 'config.example.json'
+    if (-not (Test-Path -LiteralPath $example)) { throw '缺少 config.example.json' }
+    Copy-Item -LiteralPath $example -Destination $cfgPath
+}
 
 function Write-Log([string]$m) {
     try { [IO.File]::AppendAllText($logFile, (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' | ' + $m + "`r`n", (New-Object System.Text.UTF8Encoding($false))) } catch { }
@@ -173,8 +178,8 @@ function Test-GuardHealthy([DateTime]$since) {
 function Start-GuardElevated {
     Write-Log 'ClaudeGuard：请求管理员权限（UAC 点是）'
     $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe')
-    $psi.Arguments = '-NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $guardScript + '"'
+    $psi.FileName = $guardExe
+    $psi.Arguments = '--tray --config "' + $cfgPath + '"'
     $psi.Verb = 'runas'
     $psi.UseShellExecute = $true
     $psi.WindowStyle = 'Hidden'
@@ -186,7 +191,7 @@ $mutex = New-Object System.Threading.Mutex($true, 'Local\ClaudeGuardStackLaunche
 if (-not $created) { Write-Host '另一个 ClaudeGuard 启动链正在运行'; exit 0 }
 
 try {
-    $cfg = [IO.File]::ReadAllText((Join-Path $runtime 'config.json')) | ConvertFrom-Json
+    $cfg = [IO.File]::ReadAllText($cfgPath) | ConvertFrom-Json
     $port = 7897
     if ($cfg.localProxyPort) { $port = [int]$cfg.localProxyPort }
     $tunName = 'Meta'

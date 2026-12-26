@@ -63,9 +63,24 @@ namespace ClaudeGuard
             {
                 string over = Environment.GetEnvironmentVariable("CLAUDEGUARD_RUNTIME");
                 if (!string.IsNullOrWhiteSpace(over)) { Directory.CreateDirectory(over); return over; }
-                string p = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "runtime"));
-                Directory.CreateDirectory(p);
-                return p;
+                try
+                {
+                    string baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+                    DirectoryInfo parent = Directory.GetParent(baseDir);
+                    if (parent != null &&
+                        string.Equals(Path.GetFileName(baseDir), "bin", StringComparison.OrdinalIgnoreCase) &&
+                        File.Exists(Path.Combine(parent.FullName, "config.example.json")) &&
+                        Directory.Exists(Path.Combine(parent.FullName, "scripts")))
+                    {
+                        string p = Path.Combine(parent.FullName, "runtime");
+                        Directory.CreateDirectory(p);
+                        return p;
+                    }
+                }
+                catch { }
+                string local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClaudeGuard");
+                Directory.CreateDirectory(local);
+                return local;
             }
         }
         public static string DefaultConfig { get { return Path.Combine(AppData, "config.json"); } }
