@@ -1,4 +1,4 @@
-# ClaudeGuard 0.1.13
+# ClaudeGuard 0.1.14
 
 Windows 托盘网络出口守护 + 上传文件元数据清理器。
 
@@ -12,6 +12,7 @@ Windows 托盘网络出口守护 + 上传文件元数据清理器。
 - 0.1.12 修图标几何：0.1.9–0.1.11 的 B 图标底用了 DSH 的 alpha（bbox 7..249，四周缩了 7px），不是 Claude 原logo 的满幅轮廓；现在底色/圆角/尺寸/位置直接取 Claude `Square44x44Logo.targetsize-256.png` 的 alpha（bbox 0..256），星形仍用原 Claude 星形的位置/大小，只把橙色换成 `#FBFBFB` 白底并加细 `#2D3139` 边。
 - 0.1.12 去掉自动打开 Claude：启动链只准备 Clash/TUN + ClaudeGuard，环境 healthy 后由 Guard 托盘气泡提示“环境正常，可以打开 Claude Desktop”，不会自动启动或前置 Claude。已删除 Startup 的 `ClaudeGuard.lnk`，不再随 Windows 开机自启动；只保留桌面 `ClaudeGuard.lnk` 手动入口。
 - 0.1.13 托盘图标改用 Claude 自带的透明底 `Tray-Win32-Dark.ico`（深色任务栏=白星）/ `Tray-Win32.ico`（浅色任务栏=黑星）图标，只保留中心星形，不再带 B 方案的白色底和边；EXE/桌面快捷方式仍是 B 图标。状态点绘制逻辑和位置保持原样。
+- 0.1.14：去掉托盘“环境正常”气泡里的冗余解释，只保留“环境检查通过，现在可以打开 Claude Desktop。”；用户可见文案不写版本更新说明，规则归档在独立 skill `ui-copy-rules`。
 - 0.1.8：`status.json` 的 `fingerprint` 静态复刻 [LinXiaoTao/FuckClaude](https://github.com/LinXiaoTao/FuckClaude) 的 CN 权重十项（时区、时区偏移、浏览器语言、Intl locale、中文字体、国产厂商字体、WebRTC 设置、国产浏览器、设备厂牌、Emoji）。**只报告，不参与阻断**；不启动浏览器：语言/Intl 取 Edge 策略/Local State，WebRTC 取 Edge Preferences，字体取 Windows 字体注册表 + InstalledFontCollection。它是对网页检测的静态近似，不是网页实测，WebRTC 也没做实时 ICE/STUN。权重/字体表来自 MIT-FC 1.0 的 FuckClaude，许可在 `THIRD_PARTY_NOTICES-FuckClaude.txt`。
 - 0.1.10：常驻直连封锁（`lockClaudeDirect=true`）。管理员启动时为所有名为 `claude*.exe` 的目标（本机为 Claude Desktop 的 `Claude.exe`，并带同目录 `resources\cowork-svc.exe`）添加 `ClaudeGuard-Lock-*` 出站 Block 规则。它与临时 `ClaudeGuard-Block-*` 不同：健康后不会删、退出 Guard 后也保留；Windows Firewall 不拦 loopback，所以 Claude 仍可访问 `127.0.0.1:7897`，非代理直连被挡住。成功/失败反映在 `status.json` 的 `direct_lock` 与日志。设 `lockClaudeDirect=false` 并重启管理员 Guard 可移除；也可运行 `ClaudeGuard.exe --unlock-direct-lock --config runtime\config.json`。没有锁 Edge/Node。
 - 0.1.11 修复严重 bug：COM `HNetCfg.FwRule.Direction` 之前设为 1，实际是 **Inbound**；改成 2（Outbound）后 `ClaudeGuard-Block-*` / `ClaudeGuard-Lock-*` 才真正阻止出站。旧版本的 block 规则不能当作已生效。
@@ -55,7 +56,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 python tests\test_sanitizer.py
 ```
 
-0.1.13 的 `ClaudeGuard.exe` 用本地自签名证书（`CN=Ap0LoG1zE`）签名，公钥在 `signing\Ap0LoG1zE-CodeSigning.cer`。自签名只证明“同一把本机私钥签的”，不是可信发行身份；其他电脑默认不信任，SmartScreen 仍可能提示（微软文档：自签名与未签名的 SmartScreen 行为相同）。Claude 星形图标是 Anthropic 的标识，仅用于本机识别，本项目与 Anthropic 无关联。
+0.1.14 的 `ClaudeGuard.exe` 用本地自签名证书（`CN=Ap0LoG1zE`）签名，公钥在 `signing\Ap0LoG1zE-CodeSigning.cer`。自签名只证明“同一把本机私钥签的”，不是可信发行身份；其他电脑默认不信任，SmartScreen 仍可能提示（微软文档：自签名与未签名的 SmartScreen 行为相同）。Claude 星形图标是 Anthropic 的标识，仅用于本机识别，本项目与 Anthropic 无关联。
 
 ## 注意
 

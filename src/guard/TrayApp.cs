@@ -216,7 +216,7 @@ namespace ClaudeGuard
                 if (key == "protected" && !readyNotified)
                 {
                     readyNotified = true;
-                    icon.ShowBalloonTip(5000, "ClaudeGuard 环境正常", "环境检查通过，现在可以打开 Claude Desktop。不会自动启动。", ToolTipIcon.Info);
+                    icon.ShowBalloonTip(5000, "ClaudeGuard 环境正常", "环境检查通过，现在可以打开 Claude Desktop。", ToolTipIcon.Info);
                 }
                 else if (hadFirst)
                 {

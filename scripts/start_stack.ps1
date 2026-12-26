@@ -239,7 +239,7 @@ try {
         Write-Log 'ClaudeGuard：已在运行且 healthy=true'
     }
 
-    Write-Log '环境正常，可以打开 Claude Desktop（ClaudeGuard 不自动启动 Claude）'
+    Write-Log '环境正常，可以打开 Claude Desktop'
 }
 catch {
     Write-Log ('ERROR: ' + $_.Exception.Message)
