@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Win32;
 
 namespace ClaudeGuard
 {
@@ -34,6 +35,39 @@ namespace ClaudeGuard
             c.Add(Path.Combine(la, @"AnthropicClaude\Claude.exe"));
             c.Add(Path.Combine(pf, @"Claude\Claude.exe"));
             c.Add(Path.Combine(pf86, @"Claude\Claude.exe"));
+            try
+            {
+                string winApps = Path.Combine(pf, "WindowsApps");
+                if (Directory.Exists(winApps))
+                {
+                    foreach (string d in Directory.GetDirectories(winApps, "Claude_*"))
+                    {
+                        c.Add(Path.Combine(d, @"app\Claude.exe"));
+                        c.Add(Path.Combine(d, @"app\claude.exe"));
+                    }
+                }
+            }
+            catch { }
+            try
+            {
+                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\AppModel\StateRepository\Cache\Package\Data"))
+                {
+                    if (k != null)
+                    {
+                        foreach (string name in k.GetSubKeyNames())
+                        {
+                            using (RegistryKey sk = k.OpenSubKey(name))
+                            {
+                                string loc = sk.GetValue("InstalledLocation") as string;
+                                if (string.IsNullOrEmpty(loc) || loc.IndexOf("\\WindowsApps\\Claude_", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                                c.Add(Path.Combine(loc, @"app\Claude.exe"));
+                                c.Add(Path.Combine(loc, @"app\claude.exe"));
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
             foreach (string t in cfg.extraTargets) if (!string.IsNullOrWhiteSpace(t)) c.Add(Environment.ExpandEnvironmentVariables(t.Trim()));
             List<string> result = new List<string>();
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
