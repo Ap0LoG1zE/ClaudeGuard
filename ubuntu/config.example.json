@@ -15,7 +15,7 @@
   "overall_timeout": 10,
   "block_unverified": true,
   "freeze_sessions": true,
-  "watch_claude": false,
+  "watch_claude": true,
   "watch_edge": false,
   "watch_node": false,
   "extra_targets": [],

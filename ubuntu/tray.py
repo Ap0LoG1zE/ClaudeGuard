@@ -70,12 +70,16 @@ def details(d):
     parts.extend(
         [
             "系统时区    " + d.get("timezone", "—"),
-            "AppArmor 规则文件    "
+            "BPF 系统直连锁    "
             + (
-                "已安装，加载状态需管理员核实"
+                "有加载标记，详见管理员状态"
                 if d.get("policy_installed")
-                else "未安装"
+                else "未检测到标记"
             ),
+            "受保护会话    "
+            + str(len(d.get("sessions", {})))
+            + "    已冻结    "
+            + str(list(d.get("sessions", {}).values()).count("frozen")),
             "暂停的外部进程    " + str(d.get("held", [])),
             "发现的程序路径（不代表已受保护）",
             "\n".join(d.get("detected", [])),
@@ -164,6 +168,7 @@ def tray():
     menu.append(title)
     for label, args in [
         ("启动 Claude 桌面版", ["desktop"]),
+        ("启动独立 Edge", ["edge"]),
         ("启动 Clash 与守护", ["stack-only"]),
         ("立即检测", ["refresh"]),
         ("实时状态", ["details"]),

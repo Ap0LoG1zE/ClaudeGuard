@@ -107,7 +107,9 @@ async def launch(config, command, desktop=False):
             server = await aio.start_server(gate.accept, LOCAL, 0)
             port = server.sockets[0].getsockname()[1]
             url = f"http://{LOCAL}:{port}"
-            if command[0] == "claude-desktop":
+            if command[0] == "claude-desktop" or Path(command[0]).name.startswith(
+                "microsoft-edge"
+            ):
                 command.append("--proxy-server=" + url)
             args = [ROOT / "restrict", str(port), *command]
             env = proxy_env(url)
@@ -140,6 +142,7 @@ async def launch(config, command, desktop=False):
                 "--quiet",
                 "--user",
                 "--scope",
+                "--slice=claudeguard.slice",
                 "--unit=" + unit,
                 "--",
                 *args,
@@ -164,10 +167,32 @@ async def launch(config, command, desktop=False):
 
 
 async def main(mode="desktop", *args):
+    if mode in ("help", "--help", "-h"):
+        print("""claude-guard desktop | code [ARGS] | edge | node [ARGS] | run COMMAND [ARGS]
+claude-guard tray | stack-only | stack | settings | details | signals
+claude-guard check [--out PATH] | test | status | refresh | stop | unblock
+claude-guard clean [FILES...] | folder | inbox | open {inbox,cleaned,originals,quarantine,reports,log}""")
+        return 0
+    if mode == "node":
+        mode = "run"
+        args = ("node", *args)
     if mode in ("settings", "details", "signals"):
         os.execv("/usr/bin/python3", ["python3", str(ROOT / "tray.py"), mode])
     if mode == "tray":
         ctl("start", UNIT, "claude-guard-tray.service")
+        return 0
+    if mode == "recover":
+        from supervisor import recover
+
+        recover()
+        return 0
+    if mode == "unblock":
+        from supervisor import managed_sessions
+
+        ctl("stop", UNIT)
+        for unit in managed_sessions():
+            ctl("thaw", unit)
+        report("已停止守护，恢复进程。受保护会话的转发仍关闭，用 refresh 重新验证。")
         return 0
     if mode == "stop":
         ctl("stop", UNIT)
@@ -210,7 +235,7 @@ async def main(mode="desktop", *args):
     if mode == "refresh":
         ctl("reload-or-restart", UNIT)
         return 0
-    if mode not in ("check", "desktop", "code", "test", "run"):
+    if mode not in ("check", "desktop", "code", "test", "run", "edge"):
         raise ValueError("未知命令")
     config = load()
     if mode == "check":
@@ -236,6 +261,15 @@ async def main(mode="desktop", *args):
             or Path(arg).is_file()
             and not arg.startswith("-")
         )
+    elif mode == "edge":
+        edge = shutil.which("microsoft-edge") or shutil.which("microsoft-edge-stable")
+        if not edge:
+            raise RuntimeError("未安装 Microsoft Edge")
+        profile = Path.home() / ".config/claude-guard/edge-profile"
+        if (profile / "SingletonSocket").exists():
+            raise RuntimeError("受保护的 Edge 已运行")
+        command = [edge, "--disable-setuid-sandbox", "--user-data-dir=" + str(profile)]
+        command.extend(x for x in args if x.startswith(("https://", "http://")))
     elif mode == "run":
         if not args:
             raise ValueError("run PROGRAM [ARGS]")

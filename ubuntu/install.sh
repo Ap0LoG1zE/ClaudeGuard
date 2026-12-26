@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 base="$HOME/.local/share/claude-guard"
 apps="$HOME/.local/share/applications"
 cfg="$HOME/.config/claude-guard"
-for tool in cc bwrap curl notify-send zenity python3; do command -v "$tool" >/dev/null; done
+for tool in cc bwrap curl notify-send python3; do command -v "$tool" >/dev/null; done
 mkdir -p "$base" "$cfg" "$apps" "$HOME/.local/bin"
 cc -Wall -Wextra -O2 restrict.c -o "$base/restrict"
 python3 -m venv "$base/venv"
@@ -37,8 +37,8 @@ Terminal=false
 EOF
 done
 mkdir -p "$HOME/.config/systemd/user"
-cp claude-guard*.service "$HOME/.config/systemd/user/"
+cp claudeguard.slice claude-guard*.service "$HOME/.config/systemd/user/"
 if [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ] && [ "$HOME" = "$(getent passwd "$(id -u)" | cut -d: -f6)" ]; then
     systemctl --user daemon-reload
-    systemctl --user try-restart claude-guard.service
+    systemctl --user try-restart claude-guard.service claude-guard-tray.service
 fi

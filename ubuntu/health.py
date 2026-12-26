@@ -61,6 +61,13 @@ def validate(values):
         raise ValueError("探测地址必须是 HTTPS")
     if any(not Path(s).is_absolute() for s in cfg["extra_targets"]):
         raise ValueError("自定义目标需要绝对路径")
+    if any(
+        Path(s).resolve().name
+        in {"systemd", "systemctl", "clash-verge", "mihomo", "curl", "gnome-shell"}
+        or Path(s).resolve().name.startswith("python")
+        for s in cfg["extra_targets"]
+    ):
+        raise ValueError("不可将会话或守护依赖进程设为暂停目标")
     return cfg
 
 
@@ -73,7 +80,11 @@ def load():
         except FileExistsError:
             pass
     values = json.loads(CONFIG.read_text())
-    if values.get("tun") == "" and "check_tun_egress" not in values:
+    if (
+        isinstance(values, dict)
+        and values.get("tun") == ""
+        and "check_tun_egress" not in values
+    ):
         values["check_tun_egress"] = False
     return validate(values)
 

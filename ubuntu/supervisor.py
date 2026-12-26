@@ -21,14 +21,25 @@ def ctl(*args):
     subprocess.run(["systemctl", "--user", *args], check=True, timeout=12)
 
 
+def managed_sessions():
+    path = Path(
+        f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service/claudeguard.slice"
+    )
+    items = {}
+    for scope in path.glob("claudeguard-*.scope"):
+        try:
+            items[scope.name] = (
+                "frozen"
+                if (scope / "cgroup.freeze").read_text().strip() == "1"
+                else "running"
+            )
+        except OSError:
+            continue
+    return items
+
+
 def policy_installed():
-    try:
-        return (
-            "profile claudeguard-code "
-            in Path("/etc/apparmor.d/claude-desktop").read_text()
-        )
-    except OSError:
-        return False
+    return Path("/run/claude-guard-lock.active").exists()
 
 
 def discover():
@@ -61,9 +72,36 @@ def targets(cfg):
     return paths
 
 
+def identity(entry):
+    return (entry / "stat").read_text().rsplit(")", 1)[1].split()[19]
+
+
+def recover():
+    # Reopen only a PID from the same boot with the same start time.
+    path = STATE / "paused.json"
+    if not path.exists():
+        return
+    record = json.loads(path.read_text())
+    if record["boot"] == Path("/proc/sys/kernel/random/boot_id").read_text():
+        for pid, start in record["pids"].items():
+            try:
+                fd = os.pidfd_open(int(pid))
+                try:
+                    entry = Path("/proc") / pid
+                    if entry.stat().st_uid == os.getuid() and identity(entry) == start:
+                        signal.pidfd_send_signal(fd, signal.SIGCONT)
+                finally:
+                    os.close(fd)
+            except OSError:
+                continue
+    path.unlink(missing_ok=True)
+
+
 class Processes:
     def __init__(self):
         self.held = {}
+        self.starts = {}
+        self.journal = STATE / "paused.json"
 
     def scan(self, cfg):
         selected = targets(cfg)
@@ -104,6 +142,14 @@ class Processes:
                     "Z",
                 ):
                     continue
+                self.starts[pid] = identity(entry)
+                write(
+                    self.journal,
+                    {
+                        "boot": Path("/proc/sys/kernel/random/boot_id").read_text(),
+                        "pids": self.starts,
+                    },
+                )
                 signal.pidfd_send_signal(fd, signal.SIGSTOP)
                 self.held[pid] = fd
                 fd = None
@@ -122,6 +168,9 @@ class Processes:
             finally:
                 os.close(fd)
         self.held.clear()
+        if self.starts:
+            self.journal.unlink(missing_ok=True)
+            self.starts.clear()
 
 
 def notify(msg):
@@ -145,6 +194,7 @@ async def supervise():
             logging.StreamHandler(),
         ],
     )
+    recover()
     processes = Processes()
     wake = aio.Event()
     loop = aio.get_running_loop()
@@ -218,6 +268,7 @@ async def supervise():
                 "timezone": timezone(),
                 "policy_installed": policy_installed(),
                 "held": list(processes.held),
+                "sessions": managed_sessions(),
                 "detected": sorted(discover()),
                 "config_version": stamp,
             }
@@ -286,12 +337,12 @@ async def monitor(cfg, gate, unit):
                 ok = False
             if ok != gate.enabled:
                 gate.switch(ok)
-                if cfg["freeze_sessions"]:
-                    try:
-                        await aio.to_thread(ctl, "thaw" if ok else "freeze", unit)
-                        frozen = not ok
-                    except ERRORS:
-                        logging.exception("无法切换会话冻结状态")
+            if cfg["freeze_sessions"] and ok == frozen:
+                try:
+                    await aio.to_thread(ctl, "thaw" if ok else "freeze", unit)
+                    frozen = not ok
+                except ERRORS:
+                    logging.exception("无法切换会话冻结状态")
             await aio.sleep(0.25)
     finally:
         gate.switch(False)
