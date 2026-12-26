@@ -33,6 +33,7 @@ namespace ClaudeGuard
         public List<string> warnings = new List<string>();
         public EgressInfo proxy = new EgressInfo();
         public EgressInfo direct = new EgressInfo();
+        public FingerprintReport fingerprint = new FingerprintReport();
         public string checkedAt = "";
     }
 
@@ -255,6 +256,7 @@ namespace ClaudeGuard
                 h.warnings.AddRange(cachedEgressWarnings);
             }
             h.healthy = h.reasons.Count == 0;
+            h.fingerprint = FingerprintChecker.Check();
             if (Environment.GetEnvironmentVariable("CLAUDEGUARD_FORCE_UNHEALTHY") == "1")
             {
                 h.healthy = false;

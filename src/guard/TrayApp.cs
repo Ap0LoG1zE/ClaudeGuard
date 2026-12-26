@@ -125,6 +125,12 @@ namespace ClaudeGuard
         {
             GuardHealth h = engine.Last;
             string state = h.checkedAt.Length == 0 ? "正在检测" : (h.healthy ? (h.warnings.Count > 0 ? "已防护（出口未验证）" : "已防护") : (engine.Blocked ? "代理/TUN 异常，已阻断 Claude 出站" : "异常，未提升权限，阻断未生效"));
+            string fp = "不可用";
+            if (h.fingerprint != null && h.fingerprint.available)
+            {
+                fp = h.fingerprint.total + "/100 (" + h.fingerprint.band + ")";
+                if (h.fingerprint.hits.Count > 0) fp += " · " + string.Join("; ", h.fingerprint.hits.ToArray());
+            }
             string msg = "状态: " + state +
                 "\r\n管理员权限: " + h.admin +
                 "\r\nTUN: " + h.tunDetail +
@@ -134,6 +140,7 @@ namespace ClaudeGuard
                 "\r\n全局 IPv6: " + (h.globalIPv6.Count == 0 ? "无" : string.Join(",", h.globalIPv6.ToArray())) +
                 "\r\n原因: " + (h.reasons.Count == 0 ? "无" : string.Join("; ", h.reasons.ToArray())) +
                 "\r\n警告: " + (h.warnings.Count == 0 ? "无" : string.Join("; ", h.warnings.ToArray())) +
+                "\r\nFuckClaude 指纹(静态复刻): " + fp +
                 "\r\n安全上传区: " + SanitizerRunner.Cleaned +
                 "\r\n日志: " + GuardPaths.LogFile;
             MessageBox.Show(msg, "ClaudeGuard 状态", MessageBoxButtons.OK, MessageBoxIcon.Information);

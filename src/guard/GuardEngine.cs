@@ -78,6 +78,7 @@ namespace ClaudeGuard
                 s["global_ipv6"] = h.globalIPv6;
                 s["proxy_egress"] = h.proxy;
                 s["direct_egress"] = h.direct;
+                s["fingerprint"] = h.fingerprint;
                 s["status_file"] = GuardPaths.StatusFile;
                 string json = new JavaScriptSerializer().Serialize(s);
                 string tmp = GuardPaths.StatusFile + ".tmp";
