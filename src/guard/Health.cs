@@ -25,6 +25,7 @@ namespace ClaudeGuard
         public bool admin;
         public bool tunUp;
         public bool systemProxyOn;
+        public bool egressPending;
         public string tunDetail = "";
         public string timezone = "";
         public string timezoneExpected = "";
@@ -282,6 +283,7 @@ namespace ClaudeGuard
         {
             lock (egressGate)
             {
+                h.egressPending = !egressCompleted;
                 if (!egressCompleted)
                 {
                     h.reasons.Add("egress_check_pending");

@@ -50,23 +50,23 @@ function Find-ClashVergeConfig {
     return $null
 }
 
-function Ensure-ClashConfig {
+function Ensure-ClashConfig([bool]$wantTun, [bool]$wantSystemProxy) {
     $vf = Find-ClashVergeConfig
     if (-not $vf) { Write-Log 'WARN: 找不到 Clash Verge 的 verge.yaml，跳过写入轻量/代理/TUN 设置'; return $false }
     $old = [IO.File]::ReadAllText($vf)
     $new = $old
     $new = Set-YamlTopLevel $new 'enable_silent_start' 'true'
     $new = Set-YamlTopLevel $new 'enable_auto_light_weight_mode' 'true'
-    $new = Set-YamlTopLevel $new 'enable_system_proxy' 'true'
-    $new = Set-YamlTopLevel $new 'enable_tun_mode' 'true'
+    if ($wantTun) { $new = Set-YamlTopLevel $new 'enable_tun_mode' 'true' }
+    if ($wantSystemProxy) { $new = Set-YamlTopLevel $new 'enable_system_proxy' 'true' }
     if ($new -ne $old) {
         $bak = $vf + '.before-stack'
         if (-not (Test-Path -LiteralPath $bak)) { Copy-Item -LiteralPath $vf -Destination $bak -Force }
         [IO.File]::WriteAllText($vf, $new, (New-Object System.Text.UTF8Encoding($false)))
-        Write-Log 'Clash Verge：已写入 silent-start=轻量模式、系统代理=on、TUN=on'
+        Write-Log ('Clash Verge：已写入启动与所需代理设置 (TUN=' + $wantTun + ', systemProxy=' + $wantSystemProxy + ')')
         return $true
     }
-    Write-Log 'Clash Verge：轻量/系统代理/TUN 设置已是 on'
+    Write-Log ('Clash Verge：启动与所需代理设置已就绪 (TUN=' + $wantTun + ', systemProxy=' + $wantSystemProxy + ')')
     return $false
 }
 
@@ -204,16 +204,16 @@ function Test-TunAdapter([string]$name) {
     return ($ip -ne $null)
 }
 
-function Wait-ClashReady([string]$proxyHost, [int]$port, [string]$tunName, [bool]$needTun, [int]$seconds) {
+function Wait-ClashReady([string]$proxyHost, [int]$port, [string]$tunName, [bool]$needTun, [bool]$needSystemProxy, [int]$seconds) {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     while ($sw.Elapsed.TotalSeconds -lt $seconds) {
         $portOk = Test-LocalPort $proxyHost $port
-        $sysOk = Test-SystemProxy $proxyHost $port
+        $sysOk = (-not $needSystemProxy) -or (Test-SystemProxy $proxyHost $port)
         $tunOk = (-not $needTun) -or (Test-TunAdapter $tunName)
         if ($portOk -and $sysOk -and $tunOk) { return $true }
         Start-Sleep -Milliseconds 700
     }
-    Write-Log ('Clash 未就绪：port=' + (Test-LocalPort $proxyHost $port) + ' systemProxy=' + (Test-SystemProxy $proxyHost $port) + ' tun=' + (Test-TunAdapter $tunName))
+    Write-Log ('Clash 未就绪：port=' + (Test-LocalPort $proxyHost $port) + ' needSystemProxy=' + $needSystemProxy + ' systemProxy=' + (Test-SystemProxy $proxyHost $port) + ' needTun=' + $needTun + ' tun=' + (Test-TunAdapter $tunName))
     return $false
 }
 
@@ -252,12 +252,14 @@ try {
     if ($cfg.tunAdapterName) { $tunName = [string]$cfg.tunAdapterName }
     $needTun = $true
     if ($cfg.PSObject.Properties.Name -contains 'requireTun' -and $cfg.requireTun -eq $false) { $needTun = $false }
+    $needSystemProxy = $false
+    if ($cfg.PSObject.Properties.Name -contains 'requireSystemProxy' -and $cfg.requireSystemProxy -eq $true) { $needSystemProxy = $true }
     if ($needTun -and -not $tunName) { throw 'config.json 缺少 tunAdapterName；请填写 TUN 网卡名或把 requireTun 设为 false' }
 
     $clash = Get-ClashExecutable
     if (-not $clash) { throw '找不到 Clash Verge（可运行一次本脚本并用弹窗选择 clash-verge.exe）' }
     Write-Log ('Clash Verge: ' + $clash)
-    $changed = Ensure-ClashConfig
+    $changed = Ensure-ClashConfig $needTun $needSystemProxy
     $clashRunning = @(Get-ClashProcesses $clash)
     if ($clashRunning.Count -gt 0 -and $changed) {
         Write-Log 'Clash Verge 正在运行但需要应用轻量/代理/TUN 设置，重启它以应用'
@@ -272,8 +274,11 @@ try {
         Write-Log 'Clash Verge：已在运行'
     }
 
-    if (-not (Wait-ClashReady $proxyHost $port $tunName $needTun 60)) { throw ('Clash Verge 60 秒内未到本机端口/系统代理/TUN 全部就绪；环境未就绪') }
-    Write-Log '系统代理=on，TUN=on，本机端口已通'
+    if (-not (Wait-ClashReady $proxyHost $port $tunName $needTun $needSystemProxy 60)) { throw ('Clash Verge 60 秒内未到本机端口/所需系统代理/TUN；环境未就绪') }
+    $readyParts = @('本机端口已通')
+    if ($needSystemProxy) { $readyParts += '系统代理已就绪' }
+    if ($needTun) { $readyParts += 'TUN 已就绪' }
+    Write-Log ($readyParts -join '，')
 
     $gproc = @(Get-Process -Name 'ClaudeGuard' -ErrorAction SilentlyContinue | Select-Object -First 1)
     if ($gproc.Count -gt 0) {

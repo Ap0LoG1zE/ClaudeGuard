@@ -21,7 +21,7 @@ namespace ClaudeGuard
         public List<string> allowedRegions = new List<string> { "Oregon" };
         public List<string> egressEndpoints = new List<string> { "https://api.ip.sb/geoip" };
         public List<string> fallbackEgressEndpoints = new List<string> { "https://ipwho.is/" };
-        public bool blockOnUnverifiedEgress = false;
+        public bool blockOnUnverifiedEgress = true;
         public bool lockClaudeDirect = true;
         public bool blockNodeRuntime = true;
         public bool blockEdge = true;

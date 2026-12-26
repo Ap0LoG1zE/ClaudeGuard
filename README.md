@@ -1,11 +1,12 @@
-# ClaudeGuard 0.1.18
+# ClaudeGuard 0.1.19
 
 Windows 托盘网络出口守护 + 上传文件元数据清理器。
 
 ## 功能
 
+- 0.1.19：首轮出口检测用显式 `checking` 状态，`failClosedOnStart=false` 不再被 pending 强制阻断；确认异常后每 250ms 巡检新启动的目标并暂停。清理规则时跳过不存在的规则，避免部分添加后清理永远失败。`start_stack.ps1` 按 `requireSystemProxy`/`requireTun` 决定是否要求对应 Clash 设置。`blockOnUnverifiedEgress` 默认改为 true（显式 false 的旧配置保持 false）。
 - 本地检查每 1.5 秒一次（代理端口、TUN 网卡、系统时区、全局 IPv6），不等待网络探测；远程出口在后台每 30 秒检查一次并缓存上次结果。
-- 出口验证超时/无结果只记 warning，不阻断；只有确认出口不在 `allowedCountries`/`allowedRegions` 才阻断（`blockOnUnverifiedEgress` 默认 false）。Guard 启动后第一次出口结果出来前按 `egress_check_pending` 阻断。
+- 出口验证超时/无结果默认按 fail-closed 阻断（`blockOnUnverifiedEgress` 默认 true）；设为 false 时只记 warning。Guard 启动后第一次出口结果出来前是 `checking` 状态，按 `failClosedOnStart` 决定是否先加防火墙阻断；这个阶段不暂停进程。
 - 异常时添加临时 Windows 防火墙出站阻断规则，并反复暂停受保护的 Edge、Node、Claude 程序（挂起线程，不结束进程；Windows 防火墙不拦 loopback，单靠规则会被本地代理绕过）。规则写入或清理失败会重试并保持阻断状态；恢复后移除规则并恢复这些程序。
 - 自动发现 Claude：常见安装目录、商店/MSIX（注册表）、卸载注册表项、App Paths 和运行中的 Claude 进程；发现安装目录时把其中的 exe 纳入临时阻断、进程终止与常驻直连封锁。
 - 使用 **B 方案**图标：Claude 星形 + 白底（DSH 的 `#FBFBFB`）+ 细深色边；星形/边框取 DSH `icon.png` 的主色 `#2D3139` = RGB 45,49,57。`assets\claude-white.ico` 是 exe/托盘用的图标；橙色原版 `assets\claude.ico` 与黑底版 `assets\claude-black.ico` 留着。托盘仍用绿/红/灰小圆点标示状态。
@@ -39,7 +40,7 @@ Copy-Item config.example.json runtime\config.json   # 按需修改端口、TUN �
 
 `egressCheckIntervalMs` 是远程出口检测间隔（默认 30000）。主端点 `egressEndpoints` 失败时才尝试 `fallbackEgressEndpoints`；其余检查仍按 `pollIntervalMs` 进行。
 
-缺证据不拦截：`blockOnUnverifiedEgress=false` 时 `proxy_egress_unverified` / `direct_app_egress_unverified_via_tun` 记为 warning；设为 true 可恢复旧的 fail-closed 行为。
+缺证据处理：`blockOnUnverifiedEgress=true`（新默认）时 `proxy_egress_unverified` / `direct_app_egress_unverified_via_tun` 记为阻断原因；设为 false 时只记 warning。
 
 **`ClaudeGuard.exe --start-stack`** 是完整启动链入口（快捷方式直接指向 exe，不再指向 powershell.exe）：它启动 `scripts\start_stack.ps1` → 首次运行从 `config.example.json` 生成 `runtime\config.json` → 自动检测 Clash Verge（不硬编码路径；检测不到会弹出文件选择框，并把用户选的路径记到 `runtime\clash-verge.path`）→ 确保 `verge.yaml` 的静默启动（启动即轻量模式）/系统代理/TUN 为 on → 等本机端口、系统代理、TUN 全部就绪 → 以管理员直接启动 `ClaudeGuard.exe --tray --config ...` 并等 `status.json` 的 `healthy=true`。**它不再启动 Claude Desktop**；健康后由 ClaudeGuard 托盘弹出“环境正常，可以打开 Claude Desktop”的气泡。只保留桌面 `ClaudeGuard.lnk`（UAC 仍会提示一次）；Startup 自启动项已删除；`Claude.lnk` 仍直接启动 Claude Desktop。
 
@@ -80,7 +81,7 @@ python tests\test_sanitizer.py
 powershell -ExecutionPolicy Bypass -File tests\test_guard_backend.ps1
 ```
 
-0.1.18 的 `ClaudeGuard.exe` 用本地自签名证书（`CN=Ap0LoG1zE`）签名，公钥在 `signing\Ap0LoG1zE-CodeSigning.cer`。自签名只证明“同一把本机私钥签的”，不是可信发行身份；其他电脑默认不信任，SmartScreen 仍可能提示（微软文档：自签名与未签名的 SmartScreen 行为相同）。Claude 星形图标是 Anthropic 的标识，仅用于本机识别，本项目与 Anthropic 无关联。
+0.1.19 的 `ClaudeGuard.exe` 用本地自签名证书（`CN=Ap0LoG1zE`）签名，公钥在 `signing\Ap0LoG1zE-CodeSigning.cer`。自签名只证明“同一把本机私钥签的”，不是可信发行身份；其他电脑默认不信任，SmartScreen 仍可能提示（微软文档：自签名与未签名的 SmartScreen 行为相同）。Claude 星形图标是 Anthropic 的标识，仅用于本机识别，本项目与 Anthropic 无关联。
 
 ## 注意
 

@@ -157,6 +157,7 @@ namespace ClaudeGuard
             GuardHealth h = engine.Last;
             string state;
             if (h.checkedAt.Length == 0) state = "正在检测";
+            else if (h.egressPending) state = "正在验证出口";
             else if (engine.Blocked && h.healthy) state = "阻断规则清理未完成，临时规则仍生效";
             else if (engine.Blocked) state = "代理/TUN/出口异常，已阻断并暂停受保护程序";
             else if (h.healthy) state = h.warnings.Count > 0 ? "已防护（出口未验证）" : "已防护";
@@ -231,6 +232,7 @@ namespace ClaudeGuard
             string text;
             Icon use;
             if (h.checkedAt.Length == 0) { key = "starting"; text = "ClaudeGuard: 正在检测"; use = iconGray; }
+            else if (h.egressPending) { key = "checking"; text = "ClaudeGuard: 正在验证出口"; use = iconGray; }
             else if (engine.Blocked) { key = "blocked"; text = h.healthy ? "ClaudeGuard: 临时阻断规则清理失败 · 仍在限制出站" : "ClaudeGuard: 已阻断并暂停受保护程序 · " + (h.reasons.Count > 0 ? h.reasons[0] : "unhealthy"); use = iconRed; }
             else if (h.healthy && engine.Running) { key = "protected"; text = "ClaudeGuard: 已防护 · 可打开 Claude" + (h.warnings.Count > 0 ? " · 出口未验证" : " · " + h.proxy.country + "/" + h.proxy.region); use = iconGreen; }
             else if (!h.admin) { key = "unarmed"; text = "ClaudeGuard: 未受保护 · 需要管理员"; use = iconGray; }

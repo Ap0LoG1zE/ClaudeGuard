@@ -265,6 +265,28 @@ namespace ClaudeGuard
             catch (Exception ex) { GuardLog.Write("COM remove rule error " + name + ": " + ex.Message); return false; }
         }
 
+        private static HashSet<string> ExistingRuleNames()
+        {
+            try
+            {
+                Type pt = Type.GetTypeFromProgID("HNetCfg.FwPolicy2");
+                if (pt == null) return null;
+                dynamic policy = Activator.CreateInstance(pt);
+                HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (dynamic item in policy.Rules)
+                {
+                    try
+                    {
+                        string n = (string)item.Name;
+                        if (!string.IsNullOrEmpty(n)) names.Add(n);
+                    }
+                    catch { }
+                }
+                return names;
+            }
+            catch { return null; }
+        }
+
         public static bool ApplyBlock(GuardConfig cfg)
         {
             Dictionary<string, string> rules = PlannedRules(cfg);
@@ -299,8 +321,10 @@ namespace ClaudeGuard
                 try { foreach (string n in File.ReadAllLines(GuardPaths.RuleState)) if (!string.IsNullOrWhiteSpace(n)) names.Add(n.Trim()); } catch { }
             }
             bool all = true;
+            HashSet<string> existing = ExistingRuleNames();
             foreach (string n in names)
             {
+                if (existing != null && !existing.Contains(n)) continue;
                 bool ok = ComRemoveRule(n);
                 if (!ok) ok = Netsh("advfirewall firewall delete rule name=\"" + n + "\"");
                 if (ok) GuardLog.Write("removed block rule " + n);
@@ -348,9 +372,11 @@ namespace ClaudeGuard
                 try { foreach (string n in File.ReadAllLines(GuardPaths.DirectLockState)) if (!string.IsNullOrWhiteSpace(n)) old.Add(n.Trim()); } catch { }
             }
             bool all = true;
+            HashSet<string> existing = ExistingRuleNames();
             foreach (string n in old)
             {
                 if (desired.ContainsKey(n)) continue;
+                if (existing != null && !existing.Contains(n)) continue;
                 bool removed = ComRemoveRule(n);
                 if (!removed) removed = Netsh("advfirewall firewall delete rule name=\"" + n + "\"");
                 GuardLog.Write("removed stale direct-lock rule " + n + " ok=" + removed);

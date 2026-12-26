@@ -75,7 +75,7 @@ try {
     $load = $gc.GetMethod('Load', [Reflection.BindingFlags]'Public,Static')
     $missingPath = [string](Join-Path $tmp 'missing.json')
     $missing = $load.Invoke($null, @($missingPath))
-    Check 'config: missing file uses defaults' ($missing.localProxyPort -eq 7897 -and $missing.blockOnUnverifiedEgress -eq $false -and $missing.lockClaudeDirect -eq $true)
+    Check 'config: missing file uses defaults' ($missing.localProxyPort -eq 7897 -and $missing.blockOnUnverifiedEgress -eq $true -and $missing.lockClaudeDirect -eq $true)
     $jsonPath = [string](Join-Path $tmp 'config-test.json')
     $json = '{"pollIntervalMs":1,"requestTimeoutMs":500,"overallTimeoutMs":100,"egressCheckIntervalMs":0,"fallbackEgressEndpoints":null,"allowedRegions":null,"egressEndpoints":null}'
     [IO.File]::WriteAllText($jsonPath, $json, (New-Object Text.UTF8Encoding($false)))
@@ -87,6 +87,20 @@ try {
     Check 'config: null fallback gets default' ($cfg.fallbackEgressEndpoints.Count -eq 1)
     Check 'config: null endpoints gets default' ($cfg.egressEndpoints.Count -eq 1)
     Check 'config: null region list is empty' (($null -ne $cfg.allowedRegions) -and ($cfg.allowedRegions.Count -eq 0))
+
+    $ge = $asm.GetType('ClaudeGuard.GuardEngine', $true)
+    $shouldBlock = $ge.GetMethod('ShouldBlockFor', [Reflection.BindingFlags]'Public,Static')
+    $gh = [Activator]::CreateInstance($asm.GetType('ClaudeGuard.GuardHealth', $true))
+    $gh.healthy = $false
+    $gh.egressPending = $true
+    $cfg.failClosedOnStart = $false
+    Check 'state: pending does not block when failClosedOnStart=false' (-not [bool]$shouldBlock.Invoke($null, @($gh, $cfg)))
+    $cfg.failClosedOnStart = $true
+    Check 'state: pending blocks when failClosedOnStart=true' ([bool]$shouldBlock.Invoke($null, @($gh, $cfg)))
+    $gh.egressPending = $false
+    Check 'state: confirmed unhealthy blocks' ([bool]$shouldBlock.Invoke($null, @($gh, $cfg)))
+    $gh.healthy = $true
+    Check 'state: healthy does not block' (-not [bool]$shouldBlock.Invoke($null, @($gh, $cfg)))
 
     $gp = $asm.GetType('ClaudeGuard.GuardPaths', $true)
     $appDataProp = $gp.GetProperty('AppData')
