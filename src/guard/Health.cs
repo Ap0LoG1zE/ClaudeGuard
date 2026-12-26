@@ -30,6 +30,7 @@ namespace ClaudeGuard
         public string timezoneNote = "";
         public List<string> globalIPv6 = new List<string>();
         public List<string> reasons = new List<string>();
+        public List<string> warnings = new List<string>();
         public EgressInfo proxy = new EgressInfo();
         public EgressInfo direct = new EgressInfo();
         public string checkedAt = "";
@@ -41,6 +42,7 @@ namespace ClaudeGuard
         private static EgressInfo cachedProxy = new EgressInfo();
         private static EgressInfo cachedDirect = new EgressInfo();
         private static List<string> cachedEgressReasons = new List<string>();
+        private static List<string> cachedEgressWarnings = new List<string>();
 
         public static bool IsAdmin()
         {
@@ -213,6 +215,7 @@ namespace ClaudeGuard
             if (egressDue)
             {
                 int localReasonCount = h.reasons.Count;
+                int localWarningCount = h.warnings.Count;
                 bool proxyOk = false, directOk = false;
                 EgressInfo proxyFirst = new EgressInfo(), directFirst = new EgressInfo();
                 List<string> proxyResults = new List<string>();
@@ -224,12 +227,24 @@ namespace ClaudeGuard
                 }
                 if (proxyOk) h.proxy = proxyFirst;
                 if (directOk) h.direct = directFirst;
-                if (!proxyOk) { h.reasons.Add("proxy_egress_unverified"); if (h.proxy.error.Length == 0) h.proxy.error = string.Join(" | ", proxyResults.ToArray()); }
-                if (cfg.requireTun && !directOk) { h.reasons.Add("direct_app_egress_unverified_via_tun"); if (h.direct.error.Length == 0) h.direct.error = string.Join(" | ", directResults.ToArray()); }
+                if (!proxyOk)
+                {
+                    string why = "proxy_egress_unverified";
+                    if (cfg.blockOnUnverifiedEgress) h.reasons.Add(why); else h.warnings.Add(why);
+                    if (h.proxy.error.Length == 0) h.proxy.error = string.Join(" | ", proxyResults.ToArray());
+                }
+                if (cfg.requireTun && !directOk)
+                {
+                    string why = "direct_app_egress_unverified_via_tun";
+                    if (cfg.blockOnUnverifiedEgress) h.reasons.Add(why); else h.warnings.Add(why);
+                    if (h.direct.error.Length == 0) h.direct.error = string.Join(" | ", directResults.ToArray());
+                }
                 cachedProxy = h.proxy;
                 cachedDirect = h.direct;
                 cachedEgressReasons = new List<string>();
                 for (int i = localReasonCount; i < h.reasons.Count; i++) cachedEgressReasons.Add(h.reasons[i]);
+                cachedEgressWarnings = new List<string>();
+                for (int i = localWarningCount; i < h.warnings.Count; i++) cachedEgressWarnings.Add(h.warnings[i]);
                 lastEgressCheckUtc = DateTime.UtcNow;
             }
             else
@@ -237,6 +252,7 @@ namespace ClaudeGuard
                 h.proxy = cachedProxy;
                 h.direct = cachedDirect;
                 h.reasons.AddRange(cachedEgressReasons);
+                h.warnings.AddRange(cachedEgressWarnings);
             }
             h.healthy = h.reasons.Count == 0;
             if (Environment.GetEnvironmentVariable("CLAUDEGUARD_FORCE_UNHEALTHY") == "1")

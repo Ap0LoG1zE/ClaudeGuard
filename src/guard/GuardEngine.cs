@@ -69,6 +69,7 @@ namespace ClaudeGuard
                 s["blocked"] = Blocked;
                 s["admin"] = h.admin;
                 s["reasons"] = h.reasons;
+                s["warnings"] = h.warnings;
                 s["tun_up"] = h.tunUp;
                 s["tun_detail"] = h.tunDetail;
                 s["system_proxy_on"] = h.systemProxyOn;
@@ -151,6 +152,7 @@ namespace ClaudeGuard
                     if (first || h.healthy != lastHealthy)
                     {
                         GuardLog.Write("health=" + h.healthy + " reasons=" + string.Join("; ", h.reasons.ToArray()) +
+                            " warnings=" + string.Join("; ", h.warnings.ToArray()) +
                             " proxy=" + h.proxy.ip + "/" + h.proxy.country + "/" + h.proxy.region +
                             " direct=" + h.direct.ip + "/" + h.direct.country + "/" + h.direct.region +
                             " tun=" + h.tunDetail + " tz=" + h.timezone);

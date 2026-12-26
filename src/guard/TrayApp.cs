@@ -101,7 +101,7 @@ namespace ClaudeGuard
         private void ShowDetails()
         {
             GuardHealth h = engine.Last;
-            string state = h.checkedAt.Length == 0 ? "正在检测" : (h.healthy ? "已防护" : (engine.Blocked ? "代理/TUN 异常，已阻断 Claude 出站" : "异常，未提升权限，阻断未生效"));
+            string state = h.checkedAt.Length == 0 ? "正在检测" : (h.healthy ? (h.warnings.Count > 0 ? "已防护（出口未验证）" : "已防护") : (engine.Blocked ? "代理/TUN 异常，已阻断 Claude 出站" : "异常，未提升权限，阻断未生效"));
             string msg = "状态: " + state +
                 "\r\n管理员权限: " + h.admin +
                 "\r\nTUN: " + h.tunDetail +
@@ -110,6 +110,7 @@ namespace ClaudeGuard
                 "\r\n系统时区: " + h.timezone + " (期望 " + h.timezoneExpected + ")" +
                 "\r\n全局 IPv6: " + (h.globalIPv6.Count == 0 ? "无" : string.Join(",", h.globalIPv6.ToArray())) +
                 "\r\n原因: " + (h.reasons.Count == 0 ? "无" : string.Join("; ", h.reasons.ToArray())) +
+                "\r\n警告: " + (h.warnings.Count == 0 ? "无" : string.Join("; ", h.warnings.ToArray())) +
                 "\r\n安全上传区: " + SanitizerRunner.Cleaned +
                 "\r\n日志: " + GuardPaths.LogFile;
             MessageBox.Show(msg, "ClaudeGuard 状态", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -143,7 +144,7 @@ namespace ClaudeGuard
             string text;
             Icon use;
             if (h.checkedAt.Length == 0) { key = "starting"; text = "ClaudeGuard: 正在检测"; use = iconGray; }
-            else if (h.healthy && engine.Running) { key = "protected"; text = "ClaudeGuard: 已防护 · " + h.proxy.country + "/" + h.proxy.region; use = iconGreen; }
+            else if (h.healthy && engine.Running) { key = "protected"; text = "ClaudeGuard: 已防护" + (h.warnings.Count > 0 ? " · 出口未验证" : " · " + h.proxy.country + "/" + h.proxy.region); use = iconGreen; }
             else if (engine.Blocked) { key = "blocked"; text = "ClaudeGuard: 已阻断 Claude 出站 · " + (h.reasons.Count > 0 ? h.reasons[0] : "unhealthy"); use = iconRed; }
             else { key = "unarmed"; text = "ClaudeGuard: 未受保护 · 需要管理员"; use = iconGray; }
             icon.Icon = use;
@@ -154,7 +155,7 @@ namespace ClaudeGuard
                 if (hadFirst)
                 {
                     if (key == "blocked") icon.ShowBalloonTip(5000, "ClaudeGuard 已阻断 Claude 出站", "代理或 TUN 健康检查失败，Edge / Claude 相关程序已临时禁止出网。\r\n" + (h.reasons.Count > 0 ? h.reasons[0] : ""), ToolTipIcon.Warning);
-                    else if (key == "protected") icon.ShowBalloonTip(3000, "ClaudeGuard 已恢复防护", "代理出口验证通过，已解除临时阻断。", ToolTipIcon.Info);
+                    else if (key == "protected") icon.ShowBalloonTip(3000, "ClaudeGuard 已恢复防护", h.warnings.Count > 0 ? "本地检查通过；出口验证暂无结果。" : "代理出口验证通过，已解除临时阻断。", ToolTipIcon.Info);
                     else if (key == "unarmed") icon.ShowBalloonTip(5000, "ClaudeGuard 未提升权限", "当前只能监测，无法写入防火墙阻断规则。", ToolTipIcon.Warning);
                 }
                 hadFirst = true;

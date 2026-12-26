@@ -12,6 +12,7 @@
   "allowedRegions": ["Oregon"],
   "egressEndpoints": ["https://api.ip.sb/geoip"],
   "fallbackEgressEndpoints": ["https://ipwho.is/"],
+  "blockOnUnverifiedEgress": false,
   "blockNodeRuntime": true,
   "blockEdge": true,
   "extraTargets": [],
