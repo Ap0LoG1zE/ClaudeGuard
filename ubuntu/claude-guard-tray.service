@@ -1,0 +1,10 @@
+[Unit]
+Description=ClaudeGuard desktop indicator
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/share/claude-guard/tray.py tray
+Restart=on-failure
+
+[Install]
+WantedBy=graphical-session.target

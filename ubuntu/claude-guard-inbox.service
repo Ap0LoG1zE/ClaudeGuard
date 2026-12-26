@@ -1,0 +1,9 @@
+[Unit]
+Description=ClaudeGuard local upload inbox
+PartOf=claude-guard.service
+
+[Service]
+ExecStart=%h/.local/bin/claude-guard inbox-watch
+Restart=on-failure
+RestartSec=3
+UMask=0077
