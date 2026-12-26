@@ -22,6 +22,7 @@ namespace ClaudeGuard
         public List<string> egressEndpoints = new List<string> { "https://api.ip.sb/geoip" };
         public List<string> fallbackEgressEndpoints = new List<string> { "https://ipwho.is/" };
         public bool blockOnUnverifiedEgress = false;
+        public bool lockClaudeDirect = true;
         public bool blockNodeRuntime = true;
         public bool blockEdge = true;
         public List<string> extraTargets = new List<string>();
@@ -70,6 +71,7 @@ namespace ClaudeGuard
         public static string DefaultConfig { get { return Path.Combine(AppData, "config.json"); } }
         public static string StatusFile { get { return Path.Combine(AppData, "status.json"); } }
         public static string RuleState { get { return Path.Combine(AppData, "blocked-rules.txt"); } }
+        public static string DirectLockState { get { return Path.Combine(AppData, "direct-lock.txt"); } }
         public static string LogFile { get { return Path.Combine(AppData, "logs", "guard-" + DateTime.Now.ToString("yyyyMMdd") + ".log"); } }
         public static string UserData
         {

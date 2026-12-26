@@ -45,8 +45,22 @@ namespace ClaudeGuard
             try { cfg = GuardConfig.Load(cfgPath); }
             catch (Exception ex) { GuardLog.Write("config load error: " + ex.Message); return 2; }
             bool hasUnblock = Array.IndexOf(args, "--unblock") >= 0;
+            bool hasDirectUnlock = Array.IndexOf(args, "--unlock-direct-lock") >= 0;
+            bool hasApplyDirectLock = Array.IndexOf(args, "--apply-direct-lock") >= 0;
             bool hasCheck = Array.IndexOf(args, "--check-once") >= 0;
             bool hasService = Array.IndexOf(args, "--service") >= 0;
+            if (hasApplyDirectLock)
+            {
+                bool ok = Firewall.ApplyDirectLock(cfg);
+                GuardLog.Write("direct-lock apply requested: ok=" + ok + " targets=" + Firewall.DirectLockTargets(cfg).Count);
+                return ok ? 0 : 1;
+            }
+            if (hasDirectUnlock)
+            {
+                Firewall.RemoveDirectLock(cfg);
+                GuardLog.Write("direct-lock removal requested by command line");
+                return 0;
+            }
             if (hasUnblock)
             {
                 Firewall.RemoveBlock(cfg);

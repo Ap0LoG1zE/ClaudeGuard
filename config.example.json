@@ -13,6 +13,7 @@
   "egressEndpoints": ["https://api.ip.sb/geoip"],
   "fallbackEgressEndpoints": ["https://ipwho.is/"],
   "blockOnUnverifiedEgress": false,
+  "lockClaudeDirect": true,
   "blockNodeRuntime": true,
   "blockEdge": true,
   "extraTargets": [],

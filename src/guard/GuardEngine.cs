@@ -15,6 +15,7 @@ namespace ClaudeGuard
         private Thread worker;
         private volatile bool stopping = false;
         public volatile bool Blocked = false;
+        public volatile bool DirectLockApplied = false;
         public volatile bool Running = false;
         public GuardHealth Last = new GuardHealth();
         public DateTime LastChange = DateTime.MinValue;
@@ -67,6 +68,7 @@ namespace ClaudeGuard
                 s["state"] = h.healthy ? "protected" : (h.admin ? "blocked" : "unhealthy_not_enforced");
                 s["healthy"] = h.healthy;
                 s["blocked"] = Blocked;
+                s["direct_lock"] = DirectLockApplied;
                 s["admin"] = h.admin;
                 s["reasons"] = h.reasons;
                 s["warnings"] = h.warnings;
@@ -100,6 +102,20 @@ namespace ClaudeGuard
             bool lastHealthy = true;
             bool first = true;
             GuardLog.Write("engine start admin=" + admin + " targets=" + Firewall.Targets(cfg).Count);
+            if (admin)
+            {
+                if (cfg.lockClaudeDirect)
+                {
+                    DirectLockApplied = Firewall.ApplyDirectLock(cfg);
+                    GuardLog.Write("direct-lock applied=" + DirectLockApplied + " targets=" + string.Join(",", Firewall.DirectLockTargets(cfg).ToArray()));
+                }
+                else
+                {
+                    Firewall.RemoveDirectLock(cfg);
+                    DirectLockApplied = false;
+                    GuardLog.Write("direct-lock disabled by config");
+                }
+            }
             if (admin && cfg.failClosedOnStart)
             {
                 Blocked = Firewall.ApplyBlock(cfg);

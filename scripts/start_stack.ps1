@@ -1,4 +1,4 @@
-﻿param([switch]$NoClaude, [int]$LauncherPid = 0)
+﻿param([int]$LauncherPid = 0)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -212,7 +212,7 @@ try {
         Write-Log 'Clash Verge：已在运行'
     }
 
-    if (-not (Wait-ClashReady $port $tunName $needTun 60)) { throw ('Clash Verge 60 秒内未到本机端口/系统代理/TUN 全部就绪；未启动 Claude') }
+    if (-not (Wait-ClashReady $port $tunName $needTun 60)) { throw ('Clash Verge 60 秒内未到本机端口/系统代理/TUN 全部就绪；环境未就绪') }
     Write-Log '系统代理=on，TUN=on，本机端口已通'
 
     $gproc = @(Get-Process -Name 'ClaudeGuard' -ErrorAction SilentlyContinue | Select-Object -First 1)
@@ -235,33 +235,15 @@ try {
         $deadline = (Get-Date).AddSeconds(30)
         $last = (Get-Item -LiteralPath $statusPath -ErrorAction SilentlyContinue).LastWriteTime
         while ((Get-Date) -lt $deadline -and -not (Test-GuardHealthy (Get-Date).AddSeconds(-10))) { Start-Sleep -Milliseconds 500 }
-        if (-not (Test-GuardHealthy (Get-Date).AddSeconds(-10))) { throw 'ClaudeGuard 进程在跑但 status 不健康/未更新；未启动 Claude' }
+        if (-not (Test-GuardHealthy (Get-Date).AddSeconds(-10))) { throw 'ClaudeGuard 进程在跑但 status 不健康/未更新；环境未就绪' }
         Write-Log 'ClaudeGuard：已在运行且 healthy=true'
     }
 
-    if (-not $NoClaude) {
-        $cp = @(Get-Process -Name 'claude' -ErrorAction SilentlyContinue)
-        if ($cp.Count -gt 0) {
-            $main = $cp | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-            if ($main -ne $null) {
-                try {
-                    $sh = New-Object -ComObject WScript.Shell
-                    if ($sh.AppActivate($main.Id)) { Write-Log 'Claude Desktop：已在运行，已切到前台' }
-                    else { Write-Log 'Claude Desktop：已在运行' }
-                } catch { Write-Log 'Claude Desktop：已在运行' }
-            } else { Write-Log 'Claude Desktop：已在运行' }
-        }
-        else {
-            $alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\claude-desktop.exe'
-            if (-not (Test-Path -LiteralPath $alias)) { throw '找不到 Claude Desktop 的 claude-desktop.exe alias' }
-            Start-Process -FilePath $alias | Out-Null
-            Write-Log 'Claude Desktop：已启动'
-        }
-    }
+    Write-Log '环境正常，可以打开 Claude Desktop（ClaudeGuard 不自动启动 Claude）'
 }
 catch {
     Write-Log ('ERROR: ' + $_.Exception.Message)
-    try { $ws = New-Object -ComObject WScript.Shell; [void]$ws.Popup(("Claude 未启动：" + $_.Exception.Message), 25, 'ClaudeGuard 启动链', 16) } catch { }
+    try { $ws = New-Object -ComObject WScript.Shell; [void]$ws.Popup(("环境未就绪：" + $_.Exception.Message), 25, 'ClaudeGuard 启动链', 16) } catch { }
 }
 finally {
     try { $mutex.ReleaseMutex() } catch { }

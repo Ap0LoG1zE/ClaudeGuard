@@ -130,7 +130,7 @@ namespace ClaudeGuard
                 dynamic policy = Activator.CreateInstance(pt);
                 dynamic rule = Activator.CreateInstance(rt);
                 rule.Name = name;
-                rule.Direction = 1;
+                rule.Direction = 2; // NET_FW_RULE_DIR_OUT (1 is Inbound)
                 rule.Action = 0;
                 rule.Enabled = true;
                 rule.Profiles = 0x7FFFFFFF;
@@ -189,6 +189,91 @@ namespace ClaudeGuard
                 if (ok) GuardLog.Write("removed block rule " + n);
             }
             try { File.Delete(GuardPaths.RuleState); } catch { }
+        }
+
+        public static string LockRuleName(string path)
+        {
+            using (SHA1 sha = SHA1.Create())
+            {
+                byte[] h = sha.ComputeHash(Encoding.UTF8.GetBytes("direct-lock:" + path.ToLowerInvariant()));
+                return "ClaudeGuard-Lock-" + BitConverter.ToString(h, 0, 5).Replace("-", "");
+            }
+        }
+
+        // The permanent lock blocks outbound for Claude binaries. Windows Firewall
+        // leaves loopback alone, so Claude can still reach 127.0.0.1:7897.
+        // It is separate from ApplyBlock's ClauGuard-Block-* rules and is never
+        // removed by RemoveBlock.
+        public static List<string> DirectLockTargets(GuardConfig cfg)
+        {
+            List<string> result = new List<string>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string t in Targets(cfg))
+            {
+                string leaf = Path.GetFileName(t);
+                if (leaf.IndexOf("claude", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (seen.Add(t)) result.Add(t);
+                if (string.Equals(leaf, "Claude.exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        string co = Path.Combine(Path.Combine(Path.GetDirectoryName(t), "resources"), "cowork-svc.exe");
+                        if (File.Exists(co) && seen.Add(co)) result.Add(co);
+                    }
+                    catch { }
+                }
+            }
+            return result;
+        }
+
+        public static bool ApplyDirectLock(GuardConfig cfg)
+        {
+            Dictionary<string, string> desired = new Dictionary<string, string>();
+            foreach (string t in DirectLockTargets(cfg)) desired[LockRuleName(t)] = t;
+            HashSet<string> old = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (File.Exists(GuardPaths.DirectLockState))
+            {
+                try { foreach (string n in File.ReadAllLines(GuardPaths.DirectLockState)) if (!string.IsNullOrWhiteSpace(n)) old.Add(n.Trim()); } catch { }
+            }
+            foreach (string n in old)
+            {
+                if (desired.ContainsKey(n)) continue;
+                bool removed = ComRemoveRule(n);
+                if (!removed) removed = Netsh("advfirewall firewall delete rule name=\"" + n + "\"");
+                GuardLog.Write("removed stale direct-lock rule " + n + " ok=" + removed);
+            }
+            bool all = true;
+            foreach (KeyValuePair<string, string> kv in desired)
+            {
+                ComRemoveRule(kv.Key);
+                bool ok = ComAddRule(kv.Key, kv.Value);
+                if (!ok)
+                {
+                    string a = "advfirewall firewall add rule name=\"" + kv.Key + "\" dir=out action=block program=\"" + kv.Value + "\" enable=yes profile=any";
+                    ok = Netsh(a);
+                }
+                GuardLog.Write("direct-lock outbound block " + kv.Key + " target=" + kv.Value + " ok=" + ok);
+                if (!ok) all = false;
+            }
+            try { File.WriteAllLines(GuardPaths.DirectLockState, new List<string>(desired.Keys).ToArray(), new UTF8Encoding(false)); } catch { }
+            return all;
+        }
+
+        public static void RemoveDirectLock(GuardConfig cfg)
+        {
+            HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string t in DirectLockTargets(cfg)) names.Add(LockRuleName(t));
+            if (File.Exists(GuardPaths.DirectLockState))
+            {
+                try { foreach (string n in File.ReadAllLines(GuardPaths.DirectLockState)) if (!string.IsNullOrWhiteSpace(n)) names.Add(n.Trim()); } catch { }
+            }
+            foreach (string n in names)
+            {
+                bool ok = ComRemoveRule(n);
+                if (!ok) ok = Netsh("advfirewall firewall delete rule name=\"" + n + "\"");
+                if (ok) GuardLog.Write("removed direct-lock rule " + n);
+            }
+            try { File.Delete(GuardPaths.DirectLockState); } catch { }
         }
 
         public static int TerminateTargets(GuardConfig cfg)
