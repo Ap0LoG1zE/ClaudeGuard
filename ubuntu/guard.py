@@ -7,7 +7,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import uuid
 from pathlib import Path
 
@@ -164,46 +163,6 @@ async def launch(config, command, desktop=False):
                 await aio.gather(watch, return_exceptions=True)
 
 
-def clean(paths):
-    if not paths:
-        dialog = subprocess.run(
-            ["zenity", "--file-selection", "--title=选择要清理的文件"],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        if dialog.returncode:
-            return 0
-        paths = [dialog.stdout.removesuffix("\n")]
-    dest = Path.home() / "ClaudeGuard" / "cleaned"
-    sources = [Path(p).expanduser().resolve() for p in paths]
-    if any(p == dest.resolve() or p in dest.resolve().parents for p in sources):
-        raise RuntimeError("输入目录不能包含输出目录")
-    dest.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w") as manifest:
-        json.dump([str(p) for p in sources], manifest)
-        manifest.flush()
-        data = subprocess.check_output(
-            [
-                sys.executable,
-                ROOT / "sanitize_uploads.py",
-                "scrub",
-                "--manifest",
-                manifest.name,
-                "--output-dir",
-                dest,
-            ]
-        )
-    log = dest.parent / ("report-" + str(time.time_ns()) + ".json")
-    log.write_bytes(data)
-    results = json.loads(data)["results"]
-    count = sum(r["status"] == "cleaned" for r in results)
-    same = sum(r["status"] == "passed_through" for r in results)
-    failed = len(results) - count - same
-    report(f"已清理 {count}，原样复制 {same}，未输出 {failed}。详见 {log}")
-    return int(bool(failed))
-
-
 async def main(mode="desktop", *args):
     if mode in ("settings", "details", "signals"):
         os.execv("/usr/bin/python3", ["python3", str(ROOT / "tray.py"), mode])
@@ -215,8 +174,30 @@ async def main(mode="desktop", *args):
         return 0
     if mode == "_inside":
         return await inside(args[0], args[1:])
-    if mode == "clean":
-        return clean(args)
+    if mode in ("stack", "stack-only"):
+        from stack import start
+
+        await start()
+        report("Clash 与网络守护已就绪")
+        if mode == "stack-only":
+            return 0
+        mode = "desktop"
+    if mode in ("clean", "folder", "inbox", "inbox-watch", "open"):
+        import uploads
+
+        if mode == "open":
+            return uploads.open_item(*args)
+        if mode == "inbox-watch":
+            return uploads.watch()
+        if mode != "inbox" and not args:
+            args = uploads.select(mode == "folder")
+            if not args:
+                return 0
+        result = uploads.process(args, mode == "inbox")
+        if result:
+            report(result[0])
+            return result[1]
+        return 0
     if mode == "daemon":
         try:
             await supervise()

@@ -35,7 +35,10 @@ UPLOADS = Path.home() / "ClaudeGuard"
 
 
 def run(*args):
-    subprocess.Popen([COMMAND, *args], start_new_session=True)
+    subprocess.Popen(
+        ["systemd-run", "--user", "--quiet", "--collect", COMMAND, *args],
+        start_new_session=True,
+    )
 
 
 def read():
@@ -202,7 +205,25 @@ def tray():
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "tray":
+    if sys.argv[1].startswith("choose-"):
+        folder = sys.argv[1] == "choose-folder"
+        picker = Gtk.FileChooserDialog(
+            title="选择要清理的目录" if folder else "选择要清理的文件",
+            action=Gtk.FileChooserAction.SELECT_FOLDER
+            if folder
+            else Gtk.FileChooserAction.OPEN,
+        )
+        picker.add_buttons(
+            "取消", Gtk.ResponseType.CANCEL, "清理副本", Gtk.ResponseType.OK
+        )
+        picker.set_select_multiple(True)
+        print(
+            json.dumps(
+                picker.get_filenames() if picker.run() == Gtk.ResponseType.OK else []
+            )
+        )
+        picker.destroy()
+    elif sys.argv[1] == "tray":
         tray()
     else:
         panel(sys.argv[1])

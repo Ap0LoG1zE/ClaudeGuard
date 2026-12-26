@@ -1,5 +1,6 @@
 [Unit]
 Description=ClaudeGuard network supervisor
+Wants=claude-guard-inbox.service
 After=graphical-session.target
 PartOf=graphical-session.target
 

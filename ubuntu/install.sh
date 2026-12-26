@@ -10,7 +10,7 @@ mkdir -p "$base" "$cfg" "$apps" "$HOME/.local/bin"
 cc -Wall -Wextra -O2 restrict.c -o "$base/restrict"
 python3 -m venv "$base/venv"
 "$base/venv/bin/python" -m pip install --only-binary=:all: pypdf==7.4.2
-cp -r signals.py tray.py icons ../THIRD_PARTY_NOTICES-*.txt config.example.json health.py supervisor.py guard.py probe.py ../src/{sanitize_uploads.py,claudeguard_sanitize} ../LICENSE "$base/"
+cp -r uploads.py stack.py signals.py tray.py icons ../THIRD_PARTY_NOTICES-*.txt config.example.json health.py supervisor.py guard.py probe.py ../src/{sanitize_uploads.py,claudeguard_sanitize} ../LICENSE "$base/"
 if [[ ! -e "$cfg/config.json" ]]; then cp config.example.json "$cfg/config.json"; fi
 cat > "$HOME/.local/bin/claude-guard" <<'EOF'
 #!/bin/bash
@@ -18,9 +18,10 @@ base="$HOME/.local/share/claude-guard"
 exec "$base/venv/bin/python" "$base/guard.py" "$@"
 EOF
 chmod +x "$HOME/.local/bin/claude-guard"
-for mode in desktop check clean tray; do
+for mode in desktop check clean tray stack-only; do
     case "$mode" in
         tray) name="ClaudeGuard · 守护面板";;
+        stack-only) name="ClaudeGuard · 启动 Clash 与守护";;
         desktop) name="ClaudeGuard · Claude 桌面版";;
         check) name="ClaudeGuard · 检查出口";;
         clean) name="ClaudeGuard · 清理文件";;
