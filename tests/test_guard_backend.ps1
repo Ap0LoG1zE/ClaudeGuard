@@ -61,6 +61,15 @@ try {
     Check 'rule name: block prefix and hash length' ($a.StartsWith('ClaudeGuard-Block-') -and $a.Length -eq 28)
     $l = [string]$ln.Invoke($null, @('C:\Apps\Claude.exe'))
     Check 'rule name: lock prefix and distinct' ($l.StartsWith('ClaudeGuard-Lock-') -and $l -ne $a)
+    $exeFrom = $fw.GetMethod('ExeFromRegistryValue', $nonpub)
+    function ExeFrom([string]$v) {
+        $r = $exeFrom.Invoke($null, @($v))
+        if ($null -eq $r) { return $null }
+        return [string]$r
+    }
+    Check 'registry exe: quoted display icon with index' ((ExeFrom '"C:\Program Files\Claude\Claude.exe",0') -eq 'C:\Program Files\Claude\Claude.exe')
+    Check 'registry exe: unquoted with index' ((ExeFrom 'C:\Apps\Claude.exe,0') -eq 'C:\Apps\Claude.exe')
+    Check 'registry exe: non-exe rejected' ($null -eq (ExeFrom 'C:\Apps\readme.txt'))
 
     $gc = $asm.GetType('ClaudeGuard.GuardConfig', $true)
     $load = $gc.GetMethod('Load', [Reflection.BindingFlags]'Public,Static')

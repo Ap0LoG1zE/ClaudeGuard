@@ -1,3 +1,6 @@
+# One-off local hardening script. It changes the system timezone to Pacific
+# Standard Time, disables IPv6 bindings, and other machine-specific settings.
+# Do not run it on another computer unless you explicitly want those changes.
 $ErrorActionPreference = 'Continue'
 $log = Join-Path $env:TEMP 'claude-guard-harden.log'
 $lines = New-Object System.Collections.Generic.List[string]

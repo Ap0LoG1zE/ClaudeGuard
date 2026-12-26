@@ -23,6 +23,72 @@ namespace ClaudeGuard
             catch { }
         }
 
+        private static string ExeFromRegistryValue(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return null;
+            string s = Environment.ExpandEnvironmentVariables(value.Trim());
+            if (s.StartsWith("\""))
+            {
+                int end = s.IndexOf('"', 1);
+                if (end > 1) s = s.Substring(1, end - 1);
+            }
+            else
+            {
+                int comma = s.IndexOf(',');
+                if (comma > 0) s = s.Substring(0, comma).Trim();
+            }
+            if (!s.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return null;
+            return s;
+        }
+
+        private static void AddUninstallEntries(RegistryKey root, List<string> c)
+        {
+            if (root == null) return;
+            foreach (string name in root.GetSubKeyNames())
+            {
+                try
+                {
+                    using (RegistryKey sk = root.OpenSubKey(name))
+                    {
+                        if (sk == null) continue;
+                        string dn = sk.GetValue("DisplayName") as string;
+                        if (string.IsNullOrEmpty(dn) || dn.IndexOf("Claude", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                        string exe = ExeFromRegistryValue(sk.GetValue("DisplayIcon") as string);
+                        if (exe != null) c.Add(exe);
+                        string loc = sk.GetValue("InstallLocation") as string;
+                        if (string.IsNullOrWhiteSpace(loc)) continue;
+                        loc = Environment.ExpandEnvironmentVariables(loc.Trim().Trim('"'));
+                        if (Directory.Exists(Path.Combine(loc, "app")))
+                        {
+                            AddClaudeTree(loc, c);
+                        }
+                        else
+                        {
+                            string a = Path.Combine(loc, "Claude.exe");
+                            if (File.Exists(a)) c.Add(a);
+                            string b = Path.Combine(loc, "claude.exe");
+                            if (File.Exists(b)) c.Add(b);
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private static void AddAppPath(RegistryKey root, List<string> c)
+        {
+            try
+            {
+                using (RegistryKey k = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Claude.exe"))
+                {
+                    if (k == null) return;
+                    string exe = ExeFromRegistryValue(k.GetValue(null) as string);
+                    if (exe != null) c.Add(exe);
+                }
+            }
+            catch { }
+        }
+
         public static List<string> Targets(GuardConfig cfg)
         {
             List<string> c = new List<string>();
@@ -76,6 +142,25 @@ namespace ClaudeGuard
                             }
                         }
                     }
+                }
+            }
+            catch { }
+            try { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall")) AddUninstallEntries(k, c); } catch { }
+            try { using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall")) AddUninstallEntries(k, c); } catch { }
+            try { using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")) AddUninstallEntries(k, c); } catch { }
+            AddAppPath(Registry.CurrentUser, c);
+            AddAppPath(Registry.LocalMachine, c);
+            try
+            {
+                foreach (Process p in Process.GetProcessesByName("Claude"))
+                {
+                    try
+                    {
+                        string path = p.MainModule.FileName;
+                        if (!string.IsNullOrEmpty(path)) c.Add(path);
+                    }
+                    catch { }
+                    finally { try { p.Dispose(); } catch { } }
                 }
             }
             catch { }

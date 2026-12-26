@@ -35,9 +35,24 @@ function Set-YamlTopLevel([string]$text, [string]$key, [string]$value) {
     return $text.TrimEnd() + "`r`n" + $key + ': ' + $value + "`r`n"
 }
 
+function Find-ClashVergeConfig {
+    $cands = @(
+        (Join-Path $env:APPDATA 'io.github.clash-verge-rev.clash-verge-rev\verge.yaml'),
+        (Join-Path $env:APPDATA 'clash-verge\verge.yaml')
+    )
+    foreach ($c in $cands) { if (Test-Path -LiteralPath $c) { return $c } }
+    try {
+        foreach ($d in Get-ChildItem -LiteralPath $env:APPDATA -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'clash.*verge|verge.*clash' }) {
+            $c = Join-Path $d.FullName 'verge.yaml'
+            if (Test-Path -LiteralPath $c) { return $c }
+        }
+    } catch { }
+    return $null
+}
+
 function Ensure-ClashConfig {
-    $vf = Join-Path $env:APPDATA 'io.github.clash-verge-rev.clash-verge-rev\verge.yaml'
-    if (-not (Test-Path -LiteralPath $vf)) { Write-Log ('WARN: 找不到 ' + $vf + '，跳过写入轻量/代理/TUN 设置'); return $false }
+    $vf = Find-ClashVergeConfig
+    if (-not $vf) { Write-Log 'WARN: 找不到 Clash Verge 的 verge.yaml，跳过写入轻量/代理/TUN 设置'; return $false }
     $old = [IO.File]::ReadAllText($vf)
     $new = $old
     $new = Set-YamlTopLevel $new 'enable_silent_start' 'true'
@@ -129,21 +144,57 @@ function Get-ClashExecutable {
     return $null
 }
 
-function Test-LocalPort([int]$port) {
+function Get-ClashProcesses([string]$exePath) {
+    $found = @()
+    foreach ($p in Get-Process -ErrorAction SilentlyContinue) {
+        try { if ($p.Path -and ($p.Path -ieq $exePath)) { $found += $p } } catch { }
+    }
+    return $found
+}
+
+function Test-LocalPort([string]$proxyHost, [int]$port) {
     $c = New-Object System.Net.Sockets.TcpClient
     try {
-        $ar = $c.BeginConnect('127.0.0.1', $port, $null, $null)
+        $ar = $c.BeginConnect($proxyHost, $port, $null, $null)
         if ($ar.AsyncWaitHandle.WaitOne(400)) { $c.EndConnect($ar); return $true }
     } catch { }
     finally { try { $c.Close() } catch { } }
     return $false
 }
 
-function Test-SystemProxy([int]$port) {
+function Test-SystemProxy([string]$proxyHost, [int]$port) {
     $p = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction SilentlyContinue
     if (-not $p -or $p.ProxyEnable -ne 1) { return $false }
     if (-not $p.ProxyServer) { return $false }
-    return ([string]$p.ProxyServer -match (':' + $port + '(\s|;|$)'))
+    foreach ($raw in ([string]$p.ProxyServer).Split(';')) {
+        $entry = $raw.Trim()
+        if (-not $entry) { continue }
+        $eq = $entry.IndexOf('=')
+        if ($eq -ge 0) {
+            $proto = $entry.Substring(0, $eq).Trim().ToLowerInvariant()
+            if ($proto -ne 'http' -and $proto -ne 'https') { continue }
+            $entry = $entry.Substring($eq + 1).Trim()
+        }
+        if ($entry -match '^https?://') { $entry = $entry -replace '^https?://', '' }
+        $entry = $entry.TrimEnd('/')
+        $h = ''
+        $pt = 0
+        if ($entry.StartsWith('[')) {
+            $close = $entry.IndexOf(']')
+            if ($close -lt 0) { continue }
+            $h = $entry.Substring(1, $close - 1)
+            if ($close + 1 -lt $entry.Length -and $entry[$close + 1] -eq ':') {
+                if (-not [int]::TryParse($entry.Substring($close + 2), [ref]$pt)) { continue }
+            }
+        } else {
+            $colon = $entry.LastIndexOf(':')
+            if ($colon -lt 1) { continue }
+            $h = $entry.Substring(0, $colon)
+            if (-not [int]::TryParse($entry.Substring($colon + 1), [ref]$pt)) { continue }
+        }
+        if ($pt -eq $port -and $h.Trim() -ieq $proxyHost.Trim()) { return $true }
+    }
+    return $false
 }
 
 function Test-TunAdapter([string]$name) {
@@ -153,16 +204,16 @@ function Test-TunAdapter([string]$name) {
     return ($ip -ne $null)
 }
 
-function Wait-ClashReady([int]$port, [string]$tunName, [bool]$needTun, [int]$seconds) {
+function Wait-ClashReady([string]$proxyHost, [int]$port, [string]$tunName, [bool]$needTun, [int]$seconds) {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     while ($sw.Elapsed.TotalSeconds -lt $seconds) {
-        $portOk = Test-LocalPort $port
-        $sysOk = Test-SystemProxy $port
+        $portOk = Test-LocalPort $proxyHost $port
+        $sysOk = Test-SystemProxy $proxyHost $port
         $tunOk = (-not $needTun) -or (Test-TunAdapter $tunName)
         if ($portOk -and $sysOk -and $tunOk) { return $true }
         Start-Sleep -Milliseconds 700
     }
-    Write-Log ('Clash 未就绪：port=' + (Test-LocalPort $port) + ' systemProxy=' + (Test-SystemProxy $port) + ' tun=' + (Test-TunAdapter $tunName))
+    Write-Log ('Clash 未就绪：port=' + (Test-LocalPort $proxyHost $port) + ' systemProxy=' + (Test-SystemProxy $proxyHost $port) + ' tun=' + (Test-TunAdapter $tunName))
     return $false
 }
 
@@ -192,23 +243,27 @@ if (-not $created) { Write-Host '另一个 ClaudeGuard 启动链正在运行'; e
 
 try {
     $cfg = [IO.File]::ReadAllText($cfgPath) | ConvertFrom-Json
-    $port = 7897
-    if ($cfg.localProxyPort) { $port = [int]$cfg.localProxyPort }
-    $tunName = 'Meta'
+    $port = 0
+    if ($null -ne $cfg.localProxyPort) { $port = [int]$cfg.localProxyPort }
+    if ($port -le 0) { throw 'config.json 缺少有效的 localProxyPort；请按实际代理端口填写' }
+    $proxyHost = '127.0.0.1'
+    if ($cfg.localProxyHost) { $proxyHost = [string]$cfg.localProxyHost }
+    $tunName = ''
     if ($cfg.tunAdapterName) { $tunName = [string]$cfg.tunAdapterName }
     $needTun = $true
     if ($cfg.PSObject.Properties.Name -contains 'requireTun' -and $cfg.requireTun -eq $false) { $needTun = $false }
+    if ($needTun -and -not $tunName) { throw 'config.json 缺少 tunAdapterName；请填写 TUN 网卡名或把 requireTun 设为 false' }
 
     $clash = Get-ClashExecutable
     if (-not $clash) { throw '找不到 Clash Verge（可运行一次本脚本并用弹窗选择 clash-verge.exe）' }
     Write-Log ('Clash Verge: ' + $clash)
     $changed = Ensure-ClashConfig
-    $clashRunning = @(Get-Process -Name 'clash-verge' -ErrorAction SilentlyContinue)
+    $clashRunning = @(Get-ClashProcesses $clash)
     if ($clashRunning.Count -gt 0 -and $changed) {
         Write-Log 'Clash Verge 正在运行但需要应用轻量/代理/TUN 设置，重启它以应用'
         try { $clashRunning | Stop-Process -Force -ErrorAction SilentlyContinue } catch { }
         Start-Sleep -Milliseconds 700
-        $clashRunning = @(Get-Process -Name 'clash-verge' -ErrorAction SilentlyContinue)
+        $clashRunning = @(Get-ClashProcesses $clash)
     }
     if ($clashRunning.Count -eq 0) {
         Start-Process -FilePath $clash -WorkingDirectory (Split-Path -Parent $clash)
@@ -217,14 +272,14 @@ try {
         Write-Log 'Clash Verge：已在运行'
     }
 
-    if (-not (Wait-ClashReady $port $tunName $needTun 60)) { throw ('Clash Verge 60 秒内未到本机端口/系统代理/TUN 全部就绪；环境未就绪') }
+    if (-not (Wait-ClashReady $proxyHost $port $tunName $needTun 60)) { throw ('Clash Verge 60 秒内未到本机端口/系统代理/TUN 全部就绪；环境未就绪') }
     Write-Log '系统代理=on，TUN=on，本机端口已通'
 
     $gproc = @(Get-Process -Name 'ClaudeGuard' -ErrorAction SilentlyContinue | Select-Object -First 1)
     if ($gproc.Count -gt 0) {
         $exeTime = (Get-Item -LiteralPath $guardExe).LastWriteTime
         $stale = @($gproc | Where-Object { $_.StartTime -lt $exeTime.AddSeconds(-2) })
-        if ($stale.Count -gt 0) { throw 'ClaudeGuard 正在运行旧版本：托盘右键“解除拦截并退出”后再点 ClaudeGuard 快捷方式' }
+        if ($stale.Count -gt 0) { throw 'ClaudeGuard 正在运行旧版本：请先从托盘菜单退出 ClaudeGuard，再重新运行快捷方式' }
     }
     if ($gproc.Count -eq 0) {
         $t0 = Get-Date

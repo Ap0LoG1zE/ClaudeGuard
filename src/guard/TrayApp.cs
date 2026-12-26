@@ -18,8 +18,6 @@ namespace ClaudeGuard
         private readonly System.Windows.Forms.Timer uiTimer;
         private readonly SynchronizationContext ui;
         private readonly Icon iconGreen, iconRed, iconGray;
-        private readonly Icon balloonGlyph;
-        private DateTime balloonIconUntilUtc = DateTime.MinValue;
         private volatile bool quitting = false;
         private string lastKey = "";
         private bool hadFirst = false;
@@ -30,7 +28,6 @@ namespace ClaudeGuard
             cfg = config;
             ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
             SanitizerRunner.EnsureDirs();
-            balloonGlyph = LoadTrayGlyph();
             iconGreen = MakeIcon(Color.FromArgb(34, 197, 94));
             iconRed = MakeIcon(Color.FromArgb(239, 68, 68));
             iconGray = MakeIcon(Color.FromArgb(148, 163, 184));
@@ -50,7 +47,7 @@ namespace ClaudeGuard
             AddItem("打开运行日志", delegate { OpenLog(); });
             AddItem("退出 ClaudeGuard（保留直连封锁）", delegate { ExitGuard(true); });
             icon = new NotifyIcon();
-            icon.Icon = balloonGlyph != null ? balloonGlyph : iconGray;
+            icon.Icon = iconGray;
             icon.Text = "ClaudeGuard 正在启动";
             icon.ContextMenuStrip = menu;
             icon.Visible = true;
@@ -206,16 +203,6 @@ namespace ClaudeGuard
             }
         }
 
-        private void ShowBalloon(int timeout, string title, string text, ToolTipIcon tipIcon)
-        {
-            if (balloonGlyph != null)
-            {
-                icon.Icon = balloonGlyph;
-                balloonIconUntilUtc = DateTime.UtcNow.AddMilliseconds(1200);
-            }
-            icon.ShowBalloonTip(timeout, title, text, tipIcon);
-        }
-
         private void RefreshUi()
         {
             GuardHealth h = engine.Last;
@@ -227,7 +214,7 @@ namespace ClaudeGuard
             else if (h.healthy && engine.Running) { key = "protected"; text = "ClaudeGuard: 已防护 · 可打开 Claude" + (h.warnings.Count > 0 ? " · 出口未验证" : " · " + h.proxy.country + "/" + h.proxy.region); use = iconGreen; }
             else if (!h.admin) { key = "unarmed"; text = "ClaudeGuard: 未受保护 · 需要管理员"; use = iconGray; }
             else { key = "unhealthy"; text = "ClaudeGuard: 未受保护 · 检查异常，见日志"; use = iconGray; }
-            if (DateTime.UtcNow >= balloonIconUntilUtc) icon.Icon = use;
+            icon.Icon = use;
             icon.Text = text.Length > 63 ? text.Substring(0, 63) : text;
             statusItem.Text = text.Length > 70 ? text.Substring(0, 70) : text;
             if (key != lastKey)
@@ -236,15 +223,15 @@ namespace ClaudeGuard
                 {
                     readyNotified = true;
                     if (h.warnings.Count > 0)
-                        ShowBalloon(5000, "ClaudeGuard 出口未验证", "本地检查通过，但出口验证暂无结果。请先确认网络出口，再打开 Claude Desktop。", ToolTipIcon.Warning);
+                        icon.ShowBalloonTip(5000, "ClaudeGuard 出口未验证", "本地检查通过，但出口验证暂无结果。请先确认网络出口，再打开 Claude Desktop。", ToolTipIcon.Warning);
                     else
-                        ShowBalloon(5000, "ClaudeGuard 环境正常", "环境检查通过，现在可以打开 Claude Desktop。", ToolTipIcon.Info);
+                        icon.ShowBalloonTip(5000, "ClaudeGuard 环境正常", "环境检查通过，现在可以打开 Claude Desktop。", ToolTipIcon.Info);
                 }
                 else if (hadFirst)
                 {
-                    if (key == "blocked") ShowBalloon(5000, "ClaudeGuard 已阻断 Claude 出站", "代理、TUN 或出口检查未通过，受保护的 Edge / Claude 程序已关闭。\r\n" + (h.reasons.Count > 0 ? h.reasons[0] : ""), ToolTipIcon.Warning);
-                    else if (key == "protected") ShowBalloon(3000, "ClaudeGuard 已恢复防护", h.warnings.Count > 0 ? "本地检查通过；出口验证暂无结果。被关闭的程序请手动重新打开。" : "代理出口验证通过，已恢复防护。被关闭的程序请手动重新打开。", ToolTipIcon.Info);
-                    else if (key == "unarmed") ShowBalloon(5000, "ClaudeGuard 未提升权限", "当前只能监测，无法写入防火墙阻断规则。", ToolTipIcon.Warning);
+                    if (key == "blocked") icon.ShowBalloonTip(5000, "ClaudeGuard 已阻断 Claude 出站", "代理、TUN 或出口检查未通过，受保护的 Edge / Claude 程序已关闭。\r\n" + (h.reasons.Count > 0 ? h.reasons[0] : ""), ToolTipIcon.Warning);
+                    else if (key == "protected") icon.ShowBalloonTip(3000, "ClaudeGuard 已恢复防护", h.warnings.Count > 0 ? "本地检查通过；出口验证暂无结果。被关闭的程序请手动重新打开。" : "代理出口验证通过，已恢复防护。被关闭的程序请手动重新打开。", ToolTipIcon.Info);
+                    else if (key == "unarmed") icon.ShowBalloonTip(5000, "ClaudeGuard 未提升权限", "当前只能监测，无法写入防火墙阻断规则。", ToolTipIcon.Warning);
                 }
                 hadFirst = true;
                 lastKey = key;
