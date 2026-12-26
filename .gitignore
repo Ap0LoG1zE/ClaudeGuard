@@ -1,9 +1,9 @@
 runtime/
 .signing/
+dist/
 SESSION_HANDOFF.md
 bin/
 __pycache__/
 *.pyc
 *.tmp
 *.pfx
-
