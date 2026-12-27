@@ -1,4 +1,4 @@
 interface:
   display_name: "ClaudeGuard Windows 双 Mihomo"
-  short_description: "为 Windows 版 ClaudeGuard 实现并验证独立的 Mihomo 代理链路"
-  default_prompt: "使用 $claudeguard-windows-dual-mihomo 检查当前 Windows 源码并实现双内核，在专用实例故障时阻断受管流量。"
+  short_description: "实现 Windows 双 Mihomo、受管进程树与专用 Edge 隔离"
+  default_prompt: "使用 $claudeguard-windows-dual-mihomo 检查当前 Windows 源码并实现双内核、受管进程树与隔离浏览器，在专用实例故障时阻断受管流量。"

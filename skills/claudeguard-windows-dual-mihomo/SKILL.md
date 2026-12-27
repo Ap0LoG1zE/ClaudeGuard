@@ -1,17 +1,23 @@
 ---
 name: claudeguard-windows-dual-mihomo
-description: 在 ClaudeGuard Windows 源码中设计、实现或排查双 Mihomo。适用于把 Ubuntu strict_node 的单节点隔离移植到 Windows、保留日常 Clash Verge TUN、验证专用代理断开后受管进程无法直连或回退。普通切换节点和地区配置请用仓库的 claude-local-env。
+description: 在 ClaudeGuard Windows 源码中设计、实现或排查双 Mihomo、Node.js/MCP 子进程树隔离及 Windows 专用 Edge 浏览器。适用于把 Ubuntu strict_node 的单节点隔离移植到 Windows、保留日常 Clash Verge TUN、验证专用代理断开后受管进程无法直连或回退。普通切换节点和地区配置请用仓库的 claude-local-env。
 ---
 
 # Windows 双 Mihomo
 
 先确认任务是讲解、审查还是改代码。讲解时直接给出数据流和验证方法。开发时先查当前分支、改动、构建脚本和实际启动入口。以下基线是 Ap0LoG1zE/ClaudeGuard 的 90c16a8，路径有变化时按符号定位。仅在用户要求部署时改动真实主机网络配置。
 
+## 选择实现范围
+
+- 处理 Desktop、Code、Node.js、Python 或 MCP 时，先读[进程树隔离与对照实验](references/process-tree.md)。其中包括专用 Windows 用户、Job Object、WFP 身份规则和[三层 Node.js 测试脚本](scripts/tree-probe.cjs)。
+- 处理隔离浏览器时，先读上述进程树方案，再读[专用 Edge 实现与验收](references/windows-browser.md)。使用单独的用户数据目录和受管启动入口，不改变日常 Edge。
+- 完整移植同时执行两份指南。文中的新增文件、入口和参数是开发方案，先核实目标分支的实际实现。Job 负责进程生命周期，WFP 负责限制网络。单独创建浏览器配置目录不能提供网络隔离。
+
 ## 画清两条连接
 
 ```text
 普通应用 → A（日常 Clash Verge / Mihomo，可有 TUN）→ 日常出口
-受管应用 → B（独立 mihomo.exe，HTTP 127.0.0.1:19981）
+受管应用、子进程及专用 Edge → B（独立 mihomo.exe，HTTP 127.0.0.1:19981）
         → Relay（127.0.0.1:19982，仅转发原始 TCP）
         → 指定物理网卡 → 固定节点 IPv4:端口 → 目标站
 ```
