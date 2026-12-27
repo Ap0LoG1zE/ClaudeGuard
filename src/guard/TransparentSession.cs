@@ -22,7 +22,7 @@ namespace ClaudeGuard
             if (progress != null) progress.Report(text);
         }
 
-        string observed;
+
         int servicePid;
 
         // A normal user can query SCM even when the LocalSystem process denies SYNCHRONIZE.
@@ -128,7 +128,7 @@ $s.ProcessId
 
         void Monitor(Process engine)
         {
-            if (cfg.ExpectedExitIP != null && (!ServiceRunning() || File.GetLastWriteTimeUtc(policy) != modified))
+            if (!ServiceRunning() || File.GetLastWriteTimeUtc(policy) != modified)
                 throw new InvalidDataException("服务或规则已变化。");
             if (!NetworkInterface.GetAllNetworkInterfaces().Any(n => n.OperationalStatus == OperationalStatus.Up &&
                 n.Name.Equals(cfg.InterfaceName, StringComparison.OrdinalIgnoreCase)))
@@ -141,8 +141,8 @@ $s.ProcessId
         {
             var ip = Execute("curl.exe", "-q --silent --fail --max-time 8 --proxy socks5h://127.0.0.1:" +
                 cfg.Port + " https://api.ipify.org", 11000, null);
-            observed = TransparentConfig.CheckExpectedExitIP(ip);
-            if (cfg.ExpectedExitIP != null && observed != cfg.ExpectedExitIP) throw new InvalidDataException("实际出口与预期不一致。");
+            string observed = TransparentConfig.CheckExpectedExitIP(ip);
+            if (observed != cfg.ExpectedExitIP) throw new InvalidDataException("实际出口与预期不一致。");
         }
 
         void Recheck()
@@ -227,19 +227,6 @@ $s.ProcessId
                     catch (UnauthorizedAccessException) { Thread.Sleep(100); }
                 }
             }
-        }
-
-        internal static string Discover(string json, CancellationToken token)
-        {
-            var config = TransparentConfig.ForDiscovery(json);
-            if (TransparentDesktop.Admin() || !File.Exists(config.Core))
-                throw new InvalidDataException("请以普通用户运行并检查独立内核路径。");
-            if (!NetworkInterface.GetAllNetworkInterfaces().Any(n => n.Name.Equals(config.InterfaceName, StringComparison.OrdinalIgnoreCase)
-                && n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback))
-                throw new InvalidDataException("指定网卡未连接，请选择实际联网的物理网卡。");
-            var session = new TransparentSession(config) { cancel = token };
-            session.StartCore(true);
-            return session.observed;
         }
 
         internal static void Run(TransparentConfig cfg, bool checkOnly, CancellationToken token = default(CancellationToken), IProgress<string> progress = null)

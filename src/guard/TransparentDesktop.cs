@@ -90,14 +90,28 @@ namespace ClaudeGuard
             catch { return 1; }
         }
 
-        internal static void Prepare(TransparentConfig cfg)
+        internal static void EnsureGate(TransparentConfig cfg)
         {
             if (!Path.GetFileName(Self).Equals("ClaudeGuard.exe", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("请保留 ClaudeGuard.exe 文件名。");
             if (!File.Exists(cfg.Desktop)) throw new InvalidDataException("找不到 Claude Desktop。");
             Directory.CreateDirectory(Root);
-            if (File.Exists(Gate)) File.Delete(Gate);
-            File.Copy(Self, Gate, false);
+
+            if (File.Exists(Gate) && new FileInfo(Gate).Length == new FileInfo(Self).Length &&
+                File.ReadAllBytes(Gate).SequenceEqual(File.ReadAllBytes(Self))) return;
+            var temp = Gate + "." + Guid.NewGuid().ToString("N");
+            try
+            {
+                File.Copy(Self, temp, false);
+                if (File.Exists(Gate)) File.Replace(temp, Gate, null);
+                else File.Move(temp, Gate);
+            }
+            finally { if (File.Exists(temp)) File.Delete(temp); }
+        }
+
+        internal static void Prepare(TransparentConfig cfg)
+        {
+            EnsureGate(cfg);
             var policy = Path.Combine(Root, "app-config.json");
             if (File.Exists(policy)) File.Delete(policy);
             using (var stream = new FileStream(policy, FileMode.CreateNew, FileAccess.Write))

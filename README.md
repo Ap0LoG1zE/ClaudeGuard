@@ -2,7 +2,7 @@
 
 > **Windows 实验功能**　[透明代理配置与测试](docs/WINDOWS_TRANSPARENT.md) · [配置示例](docs/transparent.example.json)
 >
-> 在 Windows x64 上运行 `.\scripts\build.ps1 -SkipSigning` 编译单文件 `bin\ClaudeGuard.exe`。使用 `--transparent validate` 离线校验配置。双击 EXE 打开透明代理配置窗口，关闭窗口后驻留托盘。旧版 TUN 守护入口为 `--tray`。实际转发需要独立 Mihomo、ProxiFyre 和驱动。测试进程通过检查不代表 Desktop 实际流量已通过验证。
+> 双击 `bin\ClaudeGuard.exe` 后，右键托盘图标，选择“启动 Claude Desktop”或“停止”。每次启动前都会读取 `%LOCALAPPDATA%\ClaudeGuard\Transparent\settings.json`。请直接编辑这个文件。旧版 TUN 守护仍使用 `--tray`。
 
 > **Ubuntu 用户** 请查看 [Ubuntu 安装、专属节点与防护范围](ubuntu/README.md)。下文是 Windows 版说明。
 
@@ -35,7 +35,7 @@
 
    首次会请求管理员权限（UAC）。等到托盘气泡提示环境正常，再自己打开 Claude Desktop。
 
-   桌面快捷方式通过系统自带的 Windows PowerShell 调用 `scripts\start_stack.ps1`，可以避开从资源管理器直接启动 exe 时反复出现的“打开文件 - 安全警告”。如果直接从资源管理器双击 `bin\ClaudeGuard.exe`，这个系统提示仍可能出现；它来自本机自签名证书没有 SmartScreen 信誉，不是证书过期，点“运行”即可。
+   旧版 TUN 守护的桌面快捷方式通过系统自带的 Windows PowerShell 调用 `scripts\start_stack.ps1`，可以避开从资源管理器直接启动 exe 时反复出现的“打开文件 - 安全警告”。该快捷方式不会把 Desktop 纳入托管，也不会启动透明代理或监控；透明代理需在托盘手动点击“启动 Claude Desktop”。如果直接从资源管理器双击 `bin\ClaudeGuard.exe`，这个系统提示仍可能出现；它来自本机自签名证书没有 SmartScreen 信誉，不是证书过期，点“运行”即可。
 
 不用 Clash Verge 的，直接手动启动（需要管理员）：
 
