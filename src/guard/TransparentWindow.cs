@@ -68,6 +68,7 @@ namespace ClaudeGuard
             body.Controls.Add(title,0,0);
             body.Controls.Add(new Label { Dock = DockStyle.Fill, Text = "实验功能   ·   需独立 Mihomo 和 ProxiFyre 服务。请使用测试账户。节点凭据以明文保存在当前用户目录。",
                 ForeColor = Color.FromArgb(104,77,36) },0,1);
+            editor.DetectExitRequested += delegate { Act("detect"); };
             editor.Dock = DockStyle.Fill;
             editor.BackColor = Color.White;
             body.Controls.Add(editor,0,2);
@@ -169,9 +170,12 @@ namespace ClaudeGuard
             finally { if (File.Exists(tmp)) File.Delete(tmp); }
         }
 
-        internal async void StartService()
+        internal async void StartService() { await EnsureService(); }
+
+        async Task<bool> EnsureService()
         {
-            if (Busy) return;
+            if (Busy) return false;
+            if (TransparentSession.HasService()) { Report("专用服务已运行。",false); return true; }
             try
             {
                 var cfg = TransparentConfig.Parse(editor.ToJson());
@@ -181,7 +185,7 @@ namespace ClaudeGuard
                     StrictJson.Parse(TransparentDesktop.Rules(cfg))))
                     throw new InvalidDataException("服务规则未匹配。请生成规则并手动加载到专用 ProxiFyre 目录。");
                 if (MessageBox.Show(this, "将请求管理员权限启动系统服务 ProxiFyreService。不会启动 Desktop。请确认这是专用服务。",
-                    "启动透明代理服务",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                    "启动透明代理服务",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2) != DialogResult.Yes) return false;
                 actions.Enabled = editor.Enabled = false;
                 cancellation = new CancellationTokenSource();
                 using (var command = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"sc.exe"),
@@ -191,7 +195,11 @@ namespace ClaudeGuard
                     if (command.ExitCode != 0 && command.ExitCode != 1056)
                         throw new InvalidDataException("服务启动失败，请检查系统服务和驱动状态。");
                 }
-                Report("服务已收到启动请求。请等待几秒后使用“联网检查”。",false);
+                for (int i = 0; i < 40 && !TransparentSession.HasService(); i++)
+                    await Task.Delay(250, cancellation.Token);
+                if (!TransparentSession.HasService()) throw new InvalidDataException("服务未就绪，请检查驱动及服务状态。");
+                Report("专用服务已运行。",false);
+                return !cancellation.IsCancellationRequested;
             }
             catch (InvalidDataException e) { Report(e.Message,true); }
             catch { Report("服务启动已取消或失败。",true); }
@@ -201,6 +209,7 @@ namespace ClaudeGuard
                 cancellation = null;
                 editor.Enabled = actions.Enabled = true;
             }
+            return false;
         }
 
         internal bool RequestStop()
@@ -223,6 +232,18 @@ namespace ClaudeGuard
             {
                 if (TransparentDesktop.Admin()) throw new InvalidDataException("请退出后以普通用户身份启动。");
                 string json = editor.ToJson();
+                if (action == "detect")
+                {
+                    cancellation = new CancellationTokenSource();
+                    var ct = cancellation.Token;
+                    actions.Enabled = editor.Enabled = false;
+                    stop.Enabled = true;
+                    Report("正通过独立 Mihomo 检测出口，不会启动 Desktop…",false);
+                    string ip = await Task.Run(delegate { return TransparentSession.Discover(json,ct); });
+                    editor.SetExitIp(ip);
+                    Report("已填入实测出口。请与节点提供方核对后再保存，不会自动覆盖预期值。",false);
+                    return;
+                }
                 var cfg = TransparentConfig.Parse(json);
                 Save(json);
                 if (action == "save") { Report("配置已保存，离线校验通过。尚未验证网络。",false); return; }
@@ -232,6 +253,7 @@ namespace ClaudeGuard
                     Report("规则已生成。请从配置目录仅复制 app-config.json 到专用 ProxiFyre 目录，再重新加载服务。",false);
                     return;
                 }
+                if (!await EnsureService()) return;
                 cancellation = new CancellationTokenSource();
                 var token = cancellation.Token;
                 actions.Enabled = editor.Enabled = false;

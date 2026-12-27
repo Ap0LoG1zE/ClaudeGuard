@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 if ([System.Threading.Thread]::CurrentThread.GetApartmentState() -ne [System.Threading.ApartmentState]::STA) {
     throw 'Run with PowerShell 5.1 -STA'
 }
@@ -163,6 +163,25 @@ try {
         }
     }
 
+    Run 'detect exit accepts empty pin only for discovery, never for launch' {
+        $candidate = Base-Config $ss.node
+        $candidate.expectedExitIP = ''
+        $text = Round-Trip (To-Json $candidate)
+        $discover = $configType.GetMethod('ForDiscovery',[Reflection.BindingFlags]'Static,NonPublic')
+        $config = $discover.Invoke($null,@($text))
+        if ($null -ne $configType.GetProperty('ExpectedExitIP',$instance).GetValue($config,$null)) { throw 'Discovery created a trusted pin' }
+        $accepted = $false
+        try { $accepted = $null -ne $parse.Invoke($null,@($text)) } catch {}
+        if ($accepted) { throw 'Empty pin accepted for launch' }
+        $type.GetMethod('SetExitIp',$instance).Invoke($editor,@(' 8.8.8.8 '))
+        $json = $toJson.Invoke($editor,$null)
+        if ($null -eq $parse.Invoke($null,@($json))) { throw 'Confirmed exit failed validation' }
+        $candidate.node.server = '127.0.0.1'
+        $bad = [string](To-Json $candidate)
+        $accepted = $false
+        try { $accepted = $null -ne $discover.Invoke($null,@($bad)) } catch {}
+        if ($accepted) { throw 'Discovery bypassed node validation' }
+    }
     Run 'SS 2022 import and editor round-trip' {
         $import = $asm.GetType('ClaudeGuard.ClashImport',$true).GetMethod('Read',[Reflection.BindingFlags]'Static,NonPublic')
         $key = [Convert]::ToBase64String((New-Object byte[] 32))

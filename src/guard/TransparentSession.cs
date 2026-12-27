@@ -22,7 +22,7 @@ namespace ClaudeGuard
             if (progress != null) progress.Report(text);
         }
 
-        bool legacyLock;
+        string observed;
         int servicePid;
 
         // A normal user can query SCM even when the LocalSystem process denies SYNCHRONIZE.
@@ -35,10 +35,17 @@ namespace ClaudeGuard
         [DllImport("advapi32.dll")]
         static extern bool CloseServiceHandle(IntPtr handle);
 
-        bool ServiceRunning()
+        internal static bool HasService()
+        {
+            return QueryServicePid() > 0;
+        }
+
+        bool ServiceRunning() { return servicePid > 0 && QueryServicePid() == servicePid; }
+
+        static int QueryServicePid()
         {
             IntPtr manager = OpenSCManager(null, null, 1); // SC_MANAGER_CONNECT
-            if (manager == IntPtr.Zero) return false;
+            if (manager == IntPtr.Zero) return 0;
             IntPtr handle = IntPtr.Zero;
             try
             {
@@ -46,7 +53,7 @@ namespace ClaudeGuard
                 int needed;
                 var status = new uint[9]; // SERVICE_STATUS_PROCESS
                 return handle != IntPtr.Zero && QueryServiceStatusEx(handle, 0, status, 36, out needed)
-                    && status[1] == 4 && status[7] == servicePid;
+                    && status[1] == 4 ? (int)status[7] : 0;
             }
             finally
             {
@@ -76,6 +83,8 @@ namespace ClaudeGuard
                     throw new InvalidDataException("系统检查超时。");
                 }
                 if (nic != null && p.ExitCode == 2) throw new InvalidDataException("指定的物理网卡未连接。");
+                if (nic != null && p.ExitCode == 5) throw new InvalidDataException("防火墙配置未启用或未使用本地规则，无法保证断网保护。");
+                if (nic != null && p.ExitCode == 6) throw new InvalidDataException("存在旧版临时阻断规则，请先停止旧版守护。");
                 if (nic != null && p.ExitCode == 4) throw new InvalidDataException("请先启动专用 ProxiFyre 服务。");
                 if (p.ExitCode != 0 || !output.Wait(1000))
                     throw new InvalidDataException(nic == null ? "出口请求失败。" : "请检查物理网卡、旧版防火墙规则和 ProxiFyre 服务。");
@@ -90,18 +99,17 @@ namespace ClaudeGuard
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 if (@(Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.Name -eq $env:CG_INTERFACE }).Count -ne 1) {exit 2}
-$legacy = @(Get-NetFirewallRule -PolicyStore ActiveStore -Enabled True | Where-Object { $_.DisplayName -match '^ClaudeGuard-(Lock|Block)-' })
 $s=Get-CimInstance Win32_Service -Filter ""Name='ProxiFyreService'""
 if ($s.State -ne 'Running' -or !$s.ProcessId) {exit 4}
 $s.ProcessId
 [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($s.PathName))
-$legacy.Count";
+" + TransparentPolicy.Query;
             string id = Execute(@"WindowsPowerShell\v1.0\powershell.exe",
                 "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script)),
                 25000, cfg.InterfaceName);
             var lines = id.Split(new[] {'\r', '\n'}, StringSplitOptions.RemoveEmptyEntries);
-            if (lines.Length != 3) throw new InvalidDataException("无法核对服务和防火墙状态。");
-            legacyLock = Int32.Parse(lines[2]) != 0;
+            if (lines.Length < 2) throw new InvalidDataException("无法核对服务和防火墙状态。");
+            TransparentPolicy.Verify(cfg.Desktop, lines.Skip(2).Select(line => Encoding.Unicode.GetString(Convert.FromBase64String(line))).ToArray());
             servicePid = Int32.Parse(lines[0]);
             if (!ServiceRunning()) throw new InvalidDataException("无法确认 ProxiFyre 服务状态。");
             string command = Encoding.Unicode.GetString(Convert.FromBase64String(lines[1])).Trim();
@@ -120,7 +128,7 @@ $legacy.Count";
 
         void Monitor(Process engine)
         {
-            if (!ServiceRunning() || File.GetLastWriteTimeUtc(policy) != modified)
+            if (cfg.ExpectedExitIP != null && (!ServiceRunning() || File.GetLastWriteTimeUtc(policy) != modified))
                 throw new InvalidDataException("服务或规则已变化。");
             if (!NetworkInterface.GetAllNetworkInterfaces().Any(n => n.OperationalStatus == OperationalStatus.Up &&
                 n.Name.Equals(cfg.InterfaceName, StringComparison.OrdinalIgnoreCase)))
@@ -133,7 +141,18 @@ $legacy.Count";
         {
             var ip = Execute("curl.exe", "-q --silent --fail --max-time 8 --proxy socks5h://127.0.0.1:" +
                 cfg.Port + " https://api.ipify.org", 11000, null);
-            if (ip != cfg.ExpectedExitIP) throw new InvalidDataException("实际出口与预期不一致。");
+            observed = TransparentConfig.CheckExpectedExitIP(ip);
+            if (cfg.ExpectedExitIP != null && observed != cfg.ExpectedExitIP) throw new InvalidDataException("实际出口与预期不一致。");
+        }
+
+        void Recheck()
+        {
+            // A fresh snapshot must not replace the session's pinned service identity or policy.
+            var current = new TransparentSession(cfg);
+            current.Inspect();
+            if (current.servicePid != servicePid || current.modified != modified || current.policy != policy)
+                throw new InvalidDataException("服务或策略已变化。");
+            ExitIP();
         }
 
         void Launch(Process engine)
@@ -157,7 +176,7 @@ $legacy.Count";
                         timer.Restart();
                     }
                     if (check == null && timer.Elapsed.TotalSeconds >= 30)
-                        check = Task.Run((Action)ExitIP);
+                        check = Task.Run((Action)Recheck);
                     Monitor(engine);
                     cancel.WaitHandle.WaitOne(500);
                 }
@@ -188,7 +207,13 @@ $legacy.Count";
                     ExitIP();
                     Monitor(engine);
                     cancel.ThrowIfCancellationRequested();
-                    if (!checkOnly) Launch(engine);
+                    if (!checkOnly)
+                    {
+                        Recheck();
+                        Monitor(engine);
+                        cancel.ThrowIfCancellationRequested();
+                        Launch(engine);
+                    }
                 }
             }
             finally
@@ -204,8 +229,22 @@ $legacy.Count";
             }
         }
 
+        internal static string Discover(string json, CancellationToken token)
+        {
+            var config = TransparentConfig.ForDiscovery(json);
+            if (TransparentDesktop.Admin() || !File.Exists(config.Core))
+                throw new InvalidDataException("请以普通用户运行并检查独立内核路径。");
+            if (!NetworkInterface.GetAllNetworkInterfaces().Any(n => n.Name.Equals(config.InterfaceName, StringComparison.OrdinalIgnoreCase)
+                && n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback))
+                throw new InvalidDataException("指定网卡未连接，请选择实际联网的物理网卡。");
+            var session = new TransparentSession(config) { cancel = token };
+            session.StartCore(true);
+            return session.observed;
+        }
+
         internal static void Run(TransparentConfig cfg, bool checkOnly, CancellationToken token = default(CancellationToken), IProgress<string> progress = null)
         {
+            if (cfg.ExpectedExitIP == null) throw new InvalidDataException("请先确认出口地址。");
             if (TransparentDesktop.Admin()) throw new InvalidDataException("请使用普通用户运行。");
             if (!File.Exists(TransparentDesktop.Gate))
                 throw new InvalidDataException("请先执行 prepare。");
@@ -225,14 +264,11 @@ $legacy.Count";
                         throw new InvalidDataException("请重新执行 prepare。");
                     session.Stage("检查物理网卡、防火墙和 ProxiFyre 服务…");
                     session.Inspect();
-                    if (session.legacyLock && !checkOnly)
-                        throw new InvalidDataException("旧版防火墙规则仍在生效，已禁止启动 Desktop。请勿关闭系统防火墙。");
+
                     session.Stage("正在探测 DesktopGate 子进程 TCP / UDP…");
                     TransparentProbe.Verify(TransparentDesktop.Gate, cfg.Port);
                     session.Stage("正在启动独立 Mihomo 并核对监听端口…");
                     session.StartCore(checkOnly);
-                    if (session.legacyLock)
-                        throw new InvalidDataException("测试进程 TCP、UDP 和代理出口通过。旧版防火墙规则仍在生效，Desktop 启动检查未通过。");
                 }
             }
             catch (InvalidDataException) { throw; }

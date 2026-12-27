@@ -30,6 +30,8 @@ namespace ClaudeGuard
         private readonly TextBox vlessBox = new TextBox();
         private readonly Label uuidStatus = new Label();
         private readonly Button editUuidButton = new Button();
+        private readonly Button detectExitButton = new Button();
+        private readonly Label exitIpReview = new Label();
         private readonly TableLayoutPanel root = new TableLayoutPanel();
         private readonly TableLayoutPanel nodeTable = new TableLayoutPanel();
 
@@ -37,6 +39,8 @@ namespace ClaudeGuard
         private Control[] vlessControls;
         private bool loading;
         private string vlessUuid = "";
+
+        internal event EventHandler DetectExitRequested;
 
         internal TransparentEditor()
         {
@@ -74,11 +78,11 @@ namespace ClaudeGuard
             TableLayoutPanel left = new TableLayoutPanel();
             left.Dock = DockStyle.Fill;
             left.ColumnCount = 3;
-            left.RowCount = 8;
+            left.RowCount = 9;
             left.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             left.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             left.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            for (int i = 0; i < 7; i++) left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            for (int i = 0; i < 8; i++) left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             left.RowStyles.Add(new RowStyle(SizeType.Percent,100F));
             basicGroup.Controls.Add(left);
 
@@ -116,9 +120,24 @@ namespace ClaudeGuard
             left.Controls.Add(interfaceCombo, 1, 2);
             left.SetColumnSpan(interfaceCombo, 2);
 
+            exitIPBox.TextChanged += delegate
+            {
+                if (loading) return;
+                if (exitIpReview.Visible) exitIpReview.Visible = false;
+            };
             left.Controls.Add(MakeLabel("预期出口 IP"), 0, 3);
             left.Controls.Add(exitIPBox, 1, 3);
-            left.SetColumnSpan(exitIPBox, 2);
+            detectExitButton.Text = "检测出口 IP";
+            detectExitButton.AutoSize = true;
+            detectExitButton.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            detectExitButton.UseVisualStyleBackColor = true;
+            detectExitButton.Margin = new Padding(2, 1, 0, 1);
+            detectExitButton.Click += delegate
+            {
+                EventHandler handler = DetectExitRequested;
+                if (handler != null) handler(this, EventArgs.Empty);
+            };
+            left.Controls.Add(detectExitButton, 2, 3);
 
             portBox.Minimum = 1024;
             portBox.Maximum = 65535;
@@ -129,14 +148,22 @@ namespace ClaudeGuard
             left.Controls.Add(MakeLabel("本地端口"), 0, 4);
             left.Controls.Add(portBox, 1, 4);
             left.SetColumnSpan(portBox, 2);
+            exitIpReview.AutoSize = true;
+            exitIpReview.MaximumSize = new Size(305, 0);
+            exitIpReview.Visible = false;
+            exitIpReview.ForeColor = Color.FromArgb(146, 64, 14);
+            exitIpReview.Text = "已填入检测结果，请核对后保存。";
+            exitIpReview.Margin = new Padding(3, 2, 3, 2);
+            left.Controls.Add(exitIpReview, 0, 5);
+            left.SetColumnSpan(exitIpReview, 3);
             var import = new Button { AutoSize=true, Text="从 Clash 配置导入 SS 节点…", Margin=new Padding(2,16,2,6) };
             import.Click += delegate { ImportProfile(); };
-            left.Controls.Add(import,0,5);
+            left.Controls.Add(import,0,6);
             left.SetColumnSpan(import,3);
             var note = new Label { Dock=DockStyle.Fill, AutoSize=true, MaximumSize=new Size(305,0),
-                Text="仅导入支持 UDP 的 AES-GCM 节点。预期出口是代理对外显示的 IP，可能与节点主机不同。",
+                Text="仅导入支持 UDP 的 AES-GCM 节点。预期出口是代理对外显示的 IP，可能与节点主机不同。\r\n192.0.2.10 是保留示例地址，不能用于实际配置。请先填写专用节点，再点击“检测出口 IP”，核对检测结果后再保存。",
                 ForeColor=Color.DimGray, Margin=new Padding(3,4,3,3) };
-            left.Controls.Add(note,0,6);
+            left.Controls.Add(note,0,7);
             left.SetColumnSpan(note,3);
 
             nodeTable.Dock = DockStyle.Fill;
@@ -343,6 +370,22 @@ namespace ClaudeGuard
             return SerializeObject(rootFields);
         }
 
+        internal void SetExitIp(string ip)
+        {
+            string value = (ip ?? "").Trim();
+            bool previous = loading;
+            loading = true;
+            try { exitIPBox.Text = value; }
+            finally { loading = previous; }
+            exitIpReview.Text = value.Length == 0
+                ? "未获取到出口 IP，请手动填写并核对后保存。"
+                : "已填入检测结果，请核对后保存。";
+            exitIpReview.Visible = true;
+            if (exitIpReview.Parent != null) exitIpReview.Parent.PerformLayout();
+            root.PerformLayout();
+            SyncLayoutSize();
+        }
+
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
@@ -385,6 +428,7 @@ namespace ClaudeGuard
                 nameBox.Text = "";
                 vlessUuid = "";
                 vlessBox.Text = "";
+                exitIpReview.Visible = false;
             }
             finally { loading = false; }
             ApplyProtocolVisibility(false);

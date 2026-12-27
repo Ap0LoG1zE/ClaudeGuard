@@ -5,16 +5,17 @@
 ## 托盘窗口（无参数启动）
 
 - 双击 `bin\ClaudeGuard.exe`（无参数）以普通用户启动透明代理托盘并打开配置窗口；关闭窗口只隐藏到托盘并保留当前会话，双击托盘图标、托盘菜单“配置 Desktop 透明代理…”或再次无参数启动可恢复窗口。`--tray` 仍启动旧版 TUN 出口守护托盘，不会打开透明窗口，两种模式不能同时运行；使用透明模式前先退出旧托盘。窗口会尝试填入本机 Claude Desktop 路径，仍需核对后保存。
-- “保存配置”“生成规则”“联网检查”和“启动 Desktop”都会先离线校验并保存当前 `settings.json`，仅检查字段和路径格式，不检查安装、服务或网络；不可读或被外部修改的原文件会被拒绝覆盖。“生成规则”在确认 Desktop 存在后生成 `DesktopGate.exe` 和 `app-config.json`。按第 2、4 节安装专用服务，仅复制 `app-config.json` 到专用 ProxiFyre 目录。默认安装路径的规则匹配后，托盘菜单“启动专用 ProxiFyre 服务…”会请求管理员授权。它不会安装驱动、替换服务规则或打开 Desktop。
-- 使用 Clash Verge 时，可将 `verge-mihomo.exe` 单独复制为 `%LOCALAPPDATA%\ClaudeGuard\Transparent\Mihomo-B\mihomo.exe`，窗口会尝试自动补全路径。点击“从 Clash 配置导入 SS 节点…”选择本地 YAML。只支持分行格式下的兼容 SS 节点，导入后需填写已核实的出口 IP。原始订阅不写入程序。保存的节点包含明文凭据，请勿上传。
-- 检测到旧版常驻规则时，“联网检查”可执行独立测试进程诊断，最终仍报告启动条件不满足，返回 2。“启动 Desktop”默认不确认，且遇到旧规则会在启动前退出。不要停用系统防火墙。
-- 专用服务运行、Desktop 已关闭且没有其他 Guard/DesktopGate 会话时，“联网检查”核对 DesktopGate 与当前程序一致、物理网卡、专用服务版本与规则，再验证 DesktopGate 子进程 TCP/UDP 探测、B 监听和出口 IP，不打开 Desktop；“启动 Desktop”完成同样预检后启动受管 Desktop，并持续监测服务、网卡、受管进程和监听端口，约每 30 秒复核出口。“停止”取消当前操作，受管会话运行中会确认关闭 Desktop 及其子进程（未保存内容可能丢失）；退出托盘时若会话繁忙会先请求停止。
-- 托盘和窗口状态不能替代实机验收。必须测试真实 Claude Desktop：从窗口或 `start` 启动后完成登录/新建对话、发送无敏感内容的小文件并得到正常响应，至少等待 45 秒覆盖一次周期出口检查，同时确认重复启动不能接管已有单实例、会话未中断、普通应用和浏览器正常且未直连或回退到 A；不能只凭 `check` 通过、进程启动或出口 IP 相同判定通过。
-- 限制同第 7 节：仅用于隔离测试机和测试账户，实验功能不提供零泄漏保证；仍受 ProxiFyre 子进程跟踪、DNS/回环/IPv6 分片、已有后台实例及 MSIX/系统代理代发等限制，`settings.json` 含明文凭据，只保留在当前用户受限目录。
+- “保存配置”“生成规则”“联网检查”和“启动 Desktop”都会先离线校验并保存当前 `settings.json`，仅检查字段和路径格式，不检查安装、服务或网络；不可读或被外部修改的原文件会被拒绝覆盖。“生成规则”在确认 Desktop 存在后生成 `DesktopGate.exe` 和 `app-config.json`。按第 2、4 节安装专用服务，仅复制 `app-config.json` 到专用 ProxiFyre 目录。默认安装路径的规则匹配后，托盘菜单“启动专用 ProxiFyre 服务…”会请求管理员授权。服务处于停止状态时，点击“联网检查”也会先询问是否启动该服务，拒绝后不执行检查。它不会安装驱动、替换服务规则或打开 Desktop。
+- 使用 Clash Verge 时，可将 `verge-mihomo.exe` 单独复制为 `%LOCALAPPDATA%\ClaudeGuard\Transparent\Mihomo-B\mihomo.exe`，窗口会尝试自动补全路径。点击“从 Clash 配置导入 SS 节点…”选择本地 YAML，只支持分行格式下的兼容 SS 节点。导入后预期出口 IP 会清空；确认使用专用节点后点击“检测出口 IP”，程序通过独立 Mihomo B 经该节点探测并填入实测值，**核对结果后再点击“保存配置”**，不会自动保存或覆盖。原始订阅不写入程序；保存的节点包含明文凭据，请勿上传。
+- 预检只读取当前生效防火墙策略，不增删规则。当前 Desktop 安装目录（含子目录）下的全部 `.exe` 必须已有生效的专用逐路径出站封锁（`ClaudeGuard-Lock-*`，出站阻止、程序路径精确匹配），用于阻止直连回退，**必须保留**。存在生效的全局 `ClaudeGuard-Block-*`、封锁缺失/停用/不完整，或防火墙配置未启用/未使用本地规则时，预检直接失败，不进入独立进程探测或内核检查；不要停用系统防火墙或移除这些逐路径封锁。
+- 专用服务运行、Desktop 未运行且没有其他 Guard/DesktopGate 会话时，“联网检查”核对 DesktopGate 与当前程序一致、物理网卡、专用服务版本与规则，再通过 `DesktopGate.exe` 子进程验证 TCP/UDP 探测、B 监听和出口 IP，不打开 Desktop。本说明的验收使用这类独立进程测试，不推荐为测试启动或打开 Desktop。“停止”取消当前操作并清理独立进程；退出托盘时若会话繁忙会先请求停止。
+- 窗口和 `check` 的结果不能替代隔离环境验证。使用独立测试进程完成正常与代理不可用对照，确认 TCP/UDP、出口和失败封闭，且没有直连回退；不要用启动真实 Claude Desktop、登录、对话或上传文件作为本任务验收，也不要仅凭 `check` 通过或出口 IP 相同判定所有流量经过 B。
+- 限制同第 7 节：仅用于隔离测试机和测试账户，实验功能不提供零泄漏保证；仍受 ProxiFyre 子进程跟踪、DNS/回环/IPv6 分片、已有后台实例及 MSIX/系统代理代发等限制，且不覆盖其他本机代理、外部服务、变更路径或应用更新后的新可执行文件；`settings.json` 含明文凭据，只保留在当前用户受限目录。
 
 ## 1. 前提与组成
 
 - Windows 10/11 x64，普通用户可直接启动的 Claude Desktop（`Claude.exe`），独立 Mihomo B（`mihomo.exe`），ProxiFyre 2.13.1 及 Windows Packet Filter 驱动，以及专用且停止中的 `ProxiFyreService`。
+- 当前 `desktop` 所在安装目录（含子目录）下的全部 `.exe` 必须已有生效的专用逐路径出站封锁（`ClaudeGuard-Lock-*`），并保留用于防止直连回退；存在生效的全局 `ClaudeGuard-Block-*`、封锁缺失/停用/不完整或防火墙策略不满足要求时，预检会停止。
 - 配置文件默认路径：`%LOCALAPPDATA%\ClaudeGuard\Transparent\settings.json`；示例见 `docs/transparent.example.json`。
 - `prepare` 会在 `%LOCALAPPDATA%\ClaudeGuard\Transparent` 生成 `DesktopGate.exe` 和 `app-config.json`。`DesktopGate.exe` 是当前 `ClaudeGuard.exe` 的副本；更新 `ClaudeGuard.exe` 后必须重新运行 `prepare`。
 - 先保存工作，完全退出 Desktop 和旧版 Guard（`--tray`，包括托盘）。记录 A 的节点、代理端口、TUN 和系统代理状态。若已有其他用途的 `ProxiFyreService`，换用独立测试机，不要覆盖现有配置。
@@ -35,7 +36,7 @@ if (-not (Test-Path -LiteralPath $cfg)) {
 notepad.exe $cfg
 ```
 
-示例中的地址是文档保留地址，不能联网使用；请替换为实际值。JSON 路径中的反斜杠要写两次。字段说明：
+示例中的地址是文档保留地址，不能联网使用；其中 `192.0.2.10` 会被校验拒绝，不能用在实际配置中，请用“检测出口 IP”实测并核对后的公网 IP 替换为实际值。JSON 路径中的反斜杠要写两次。字段说明：
 
 | 字段 | 填写方式 |
 |---|---|
@@ -58,8 +59,8 @@ bin\ClaudeGuard.exe --transparent validate|prepare|check|start [--config <path>]
 |---|---|
 | `validate` | 离线校验配置格式、字段类型、路径格式和节点参数。有效返回 0，无效返回 2。不检查文件是否存在、服务、网卡、端口占用、实际出口，也不写入规则或启动进程。 |
 | `prepare` | 校验配置并确认 Desktop 存在，然后生成 `DesktopGate.exe` 和 `app-config.json`。需要普通用户运行；不修改 ProxiFyre 服务。更新 `ClaudeGuard.exe`、修改 Desktop 路径或端口后要重新执行。 |
-| `check` | 实际检查：通过 `DesktopGate.exe` 验证子进程 TCP/UDP 探测，并检查 B 监听和出口。需要普通用户、已 `prepare`、专用服务运行、Desktop 已关闭。检查结束后关闭 B，不打开 Desktop。 |
-| `start` | 执行启动前检查，然后管理 Desktop 会话；Desktop 退出或检查失败时结束受管会话。需要普通用户，请等待程序退出。 |
+| `check` | 独立进程预检：核对逐路径出站封锁、全局 `ClaudeGuard-Block-*`、DesktopGate、物理网卡、专用服务和规则，再通过 `DesktopGate.exe` 子进程验证 TCP/UDP 探测、B 监听和出口。需要普通用户、已 `prepare`、专用服务运行、Desktop 未运行；预检不满足即停止，不打开 Desktop。 |
+| `start` | 执行启动前检查后管理 Desktop 会话；Desktop 退出或检查失败时结束受管会话。本说明不进行启动测试，不推荐用于本任务。 |
 
 说明：
 
@@ -71,7 +72,7 @@ bin\ClaudeGuard.exe --transparent validate|prepare|check|start [--config <path>]
 
 ## 4. 普通用户操作
 
-在仓库根目录（如果只有单个 EXE，请将下方路径改成 .\ClaudeGuard.exe）或 `ClaudeGuard.exe` 所在目录打开普通 PowerShell（不要用管理员终端运行 Desktop）。以下辅助函数便于等待单文件 GUI 程序结束并取得返回码：
+在仓库根目录（如果只有单个 EXE，请将下方路径改成 .\ClaudeGuard.exe）或 `ClaudeGuard.exe` 所在目录打开普通 PowerShell（不要用管理员终端运行本程序）。以下辅助函数便于等待单文件 GUI 程序结束并取得返回码：
 
 ```powershell
 $exe = '.\bin\ClaudeGuard.exe'
@@ -133,9 +134,9 @@ Get-Service ProxiFyreService
 
 确认服务为 Running。不要启用全局 DNS 转发；GUI 只生成到 `%LOCALAPPDATA%\ClaudeGuard\Transparent`，不会改写专用 ProxiFyre 目录中的配置或重启服务，服务配置仍按上述管理员步骤手动复制和重载。
 
-### 预检与启动
+### 预检与独立进程测试
 
-回到普通用户终端，确保 Desktop 已关闭：
+回到普通用户终端，确保 Desktop 未运行、当前安装目录逐路径出站封锁完整且没有生效的全局 `ClaudeGuard-Block-*`：
 
 ```powershell
 $out = New-Out 'check'
@@ -144,31 +145,23 @@ $code
 Get-Content -LiteralPath $out -Encoding UTF8
 ```
 
-期望返回 0，诊断显示子进程 TCP/UDP 探测和出口检查通过。`check` 不打开 Desktop，结束后关闭 B。
+期望返回 0，诊断显示子进程 TCP/UDP 探测和出口检查通过。`check` 不打开 Desktop，结束后关闭 B。本说明只用独立进程测试，不运行 `start`，也不要启动或打开真实 Desktop；预检不满足时返回 2，不会进入子进程探测或内核检查。不要在已有 Desktop/Guard 会话运行时重复执行 `check` 或同时使用其他入口；无参数启动仅用于打开或恢复透明窗口。
 
-```powershell
-$out = New-Out 'start'
-$code = Invoke-Transparent 'start' $out
-$code
-Get-Content -LiteralPath $out -Encoding UTF8
-```
+## 5. 独立进程与故障对照测试
 
-保持终端打开；正常退出 Desktop（包括托盘）后会话结束并写入诊断。不要在已有 Desktop/Guard 会话运行时重复执行 `check`/`start` 或同时使用其他入口；无参数启动仅用于打开或恢复透明窗口。
-
-## 5. 安全实机测试
-
-只使用测试账户和无敏感内容的请求；不要使用真实工作数据，不要向远程发布或上传测试产物。发现直连、回退到 A 或普通应用受影响时，停止会话并记录步骤。
+只使用测试账户和无敏感内容的请求；不要使用真实工作数据，不要向远程发布或上传测试产物。本说明不进行启动 Desktop 的测试，不通过打开真实 Desktop 验收。发现直连、回退到 A 或普通应用受影响时，停止测试并记录步骤。
 
 | 测试 | 操作 | 预期 |
 |---|---|---|
 | 基线 | 记录 A 的节点、TUN、系统代理；普通浏览器访问常用网站 | 正常访问，后续作对照 |
 | 离线回归 | 运行 `tests\test_transparent.ps1`（Windows PowerShell，使用真实 `bin\ClaudeGuard.exe` 和隔离临时目录） | 不读取真实设置、不访问网络；验证有效/无效配置、重复键、路径、IP、端口、SS/VLESS、`prepare` 拒绝写入和敏感值不泄漏 |
 | 离线校验 | 运行 `validate` 并检查返回码和输出 | 有效 0、无效 2；输出为无 BOM 的 UTF-8，无敏感值 |
-| 预检 | 服务 Running、Desktop 关闭时运行 `check` | 返回 0；TCP/UDP 与出口两项通过；未打开 Desktop |
-| 正常启动 | 运行 `start` 或窗口“启动 Desktop”，新建对话、发送无敏感内容的小文件，至少等待 45 秒覆盖一次定期出口检查 | Desktop 正常响应；重复启动不能接管已有单实例 |
-| B 归属 | 启动期间另开普通 PowerShell 查看配置端口的 TCP/UDP 监听 | 两个端点均为 `127.0.0.1` 且 PID 相同；任务管理器中该 PID 对应独立 `mihomo.exe` |
+| 预检 | 逐路径封锁完整、服务 Running、Desktop 未运行时运行 `check` | 返回 0；TCP/UDP 与出口两项通过；未打开 Desktop |
+| 正常对照 | 独立进程测试经正常代理/节点访问已核实的出口端点 | 探测和出口检查通过；PID 为独立 B，记录结果 |
+| 代理不可用对照 | 同一独立进程测试在代理不可用（例如节点不可达或停止已核验 PID 的 B）时探测 | 探测/出口检查失败封闭，不出现直连回退；逐路径出站封锁仍启用，不启动 Desktop |
+| B 归属 | B 运行期间另开普通 PowerShell 查看配置端口的 TCP/UDP 监听 | 两个端点均为 `127.0.0.1` 且 PID 相同；任务管理器中该 PID 对应独立 `mihomo.exe` |
 | 日常对照 | 打开网页、运行普通 Node 任务，查看 A 的连接列表 | 普通应用仍按 A 的配置运行；B 的节点连接未被 A 再次代理 |
-| 正常关闭 | 完全退出 Desktop（包括托盘） | 受管 B 和启动器退出，A 保持运行；ProxiFyre 服务留待单独停止 |
+| 进程清理 | `check`/“停止”结束后 | 独立 B 与 DesktopGate 子进程退出，A 保持运行；ProxiFyre 服务留待单独停止 |
 
 B 归属核对示例：
 
@@ -180,22 +173,23 @@ Get-NetUDPEndpoint -LocalPort $port | Select-Object LocalAddress, LocalPort, Own
 Get-Service ProxiFyreService
 ```
 
-可选的第二轮故障测试（每项单独执行，恢复后重新 `check`）：真实 MCP/Node 子进程与普通 Node 对照；切换 A 节点验证 A/B 独立；仅结束已核验 PID 的 B；管理员停止/启动专用服务；节点失效与恢复；另开会话按 Ctrl+C 后检查残留。不要在远程连接依赖的网卡上做断网测试。
+可选的第二轮故障测试（每项单独执行，恢复后重新 `check`）：独立 MCP/Node 子进程与普通 Node 对照；切换 A 节点验证 A/B 独立；仅结束已核验 PID 的 B；管理员停止/启动专用服务；节点失效与恢复；另开会话按 Ctrl+C 后检查残留。以上均使用独立进程，不启动 Desktop；不要在远程连接依赖的网卡上做断网测试。
 
-无法启动时优先核对：`validate` 失败看 JSON 重复键/未知字段、双反斜杠、完整路径、Desktop/Core 文件名、公网 IP 和端口范围；`prepare` 失败看 Desktop 是否存在、是否普通用户、目录写入权限；`check`/`start` 失败看服务版本与驱动、`app-config.json` 是否最新、B 监听与端口占用、A 的 TUN/Fake-IP 冲突、`expectedExitIP` 是否与节点地址混淆。
+无法启动时优先核对：`validate` 失败看 JSON 重复键/未知字段/保留 IP（含 `192.0.2.10`）/双反斜杠、完整路径、Desktop/Core 文件名和端口范围；`prepare` 失败看 Desktop 是否存在、是否普通用户、目录写入权限；`check`/`start` 失败先看逐路径出站封锁是否覆盖当前安装目录全部 `.exe`、是否误留生效的全局 `ClaudeGuard-Block-*`、防火墙配置是否启用/使用本地规则，再看服务版本与驱动、`app-config.json` 是否最新、B 监听与端口占用、A 的 TUN/Fake-IP 冲突、`expectedExitIP` 是否与节点地址混淆。
 
 ## 6. 停止与回滚
 
-1. 停止受管会话并在需要时退出 ClaudeGuard 托盘（关闭窗口只隐藏到托盘），再从 Desktop 托盘完全退出 Desktop，等待启动器和 B 结束。关闭 PowerShell 窗口不一定结束图形程序。强制结束 ClaudeGuard 可能丢失未保存工作；若服务仍运行而 B 已停止，直接打开 Desktop 可能无法联网。
-2. 在隔离测试机管理员终端停止专用 `ProxiFyreService` 并确认状态为 Stopped；恢复备份的 `app-config.json`。原本没有该文件时，只移走本次生成的副本。驱动保留给其他软件使用；需要卸载时通过系统“已安装的应用”处理。
+1. 取消当前独立测试/停止受管会话并在需要时退出 ClaudeGuard 托盘（关闭窗口只隐藏到托盘）；确保没有 Desktop 进程在运行（本流程不启动 Desktop）。关闭 PowerShell 窗口不一定结束图形程序。强制结束 ClaudeGuard 可能丢失未保存工作；代理停止时不要启动 Desktop。
+2. 在隔离测试机管理员终端停止专用 `ProxiFyreService` 并确认状态为 Stopped；恢复备份的 `app-config.json`。原本没有该文件时，只移走本次生成的副本。**保留现有逐路径出站封锁（`ClaudeGuard-Lock-*`），不要移除或停用**；如需解除直连封锁，使用独立明确的管理流程，不在本测试范围。驱动保留给其他软件使用；需要卸载时通过系统“已安装的应用”处理。
 3. 按需清理 `%LOCALAPPDATA%\ClaudeGuard\Transparent` 中的 `settings.json`、`app-config.json`、`DesktopGate.exe` 和异常断电后可能残留的临时配置。不要按名称批量结束 `mihomo.exe` 或 `node.exe`。
-4. 确认普通应用、浏览器和 A 的基线已恢复。更新 `ClaudeGuard.exe` 后，重新运行 `prepare` 生成新的 `DesktopGate.exe` 和 `app-config.json`，再重新复制规则并启动专用服务。
+4. 确认普通应用、浏览器和 A 的基线已恢复。Claude Desktop 路径变化或应用更新增删/替换可执行文件后，逐路径封锁可能缺失或不完整，预检会停止；需针对新路径重新建立并核对全部 `.exe` 的出站封锁。更新 `ClaudeGuard.exe` 后，重新运行 `prepare` 生成新的 `DesktopGate.exe` 和 `app-config.json`，再重新复制规则并启动专用服务。
 
 ## 7. 限制
 
-- 实验功能，不提供零泄漏保证，也不代替隔离测试机上的实机验证。
+- 实验功能，不提供零泄漏保证，也不代替隔离测试机上的独立进程与故障对照验证。
+- 逐路径出站封锁只覆盖当前 `desktop` 所在安装目录（含子目录）下的 `.exe`，用于防止这些程序直连回退；不覆盖其他安装路径、其他本机代理、浏览器/普通应用、外部服务、系统代理或 MSIX 代发。Desktop 路径变更或应用更新新增/修改 `.exe` 后，原封锁会缺失或不完整，预检会停止；必须按新路径重新建立并核对封锁，并重新 `prepare`。
 - 参阅 ProxiFyre 子进程跟踪限制：ETW 丢事件、短命父进程、服务停机和外部服务代发可能导致直连或进入 A；轮询本身有时间窗口。Windows DNS Client 代发的请求、端口 53、回环和 IPv6 分片等不在保证范围内；未开启全局 DNS 重定向。
-- B 在本机回环端口提供无认证 SOCKS，其他本机程序也可能访问；仅适用于可信单用户测试环境。IP 检查只验证 B 的一次请求。
-- A 的 TUN、Fake-IP 或系统代理可能与驱动拦截、域名解析和物理网卡选择冲突；不要仅凭出口 IP 或 `check` 通过判定所有连接都经过 B。
-- MSIX 激活、系统代理代发和已有后台实例需要单独测试。仅支持可直接启动并留在受管 Job 中的 Desktop 安装；不包含 Claude Code、沙箱、第二个 TUN 或全局 Node 规则。
+- B 在本机回环端口提供无认证 SOCKS，其他本机程序也可能访问；仅适用于可信单用户测试环境。IP 检查只验证 B 的一次请求；代理不可用时预检/探测应失败封闭，需用正常与不可用对照确认没有直连回退，不能仅凭 `check` 通过或出口 IP 相同判定所有连接都经过 B。
+- A 的 TUN、Fake-IP 或系统代理可能与驱动拦截、域名解析和物理网卡选择冲突；不要仅凭出口 IP 判定所有连接都经过 B。
+- MSIX 激活、系统代理代发和已有后台实例需要单独测试。仅支持可直接启动并留在受管 Job 中的 Desktop 安装；不包含 Claude Code、沙箱、第二个 TUN 或全局 Node 规则。本说明不进行也不建议为验收启动 Desktop。
 - `validate` 只检查配置内容和路径格式；`prepare` 才检查 Desktop 是否存在；`check`/`start` 才进行实际网络和进程操作。`DesktopGate.exe` 必须由当前 `ClaudeGuard.exe` 通过 `prepare` 生成，否则探测或启动会失败。

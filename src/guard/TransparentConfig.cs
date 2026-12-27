@@ -58,6 +58,16 @@ namespace ClaudeGuard
 
         internal static TransparentConfig Parse(string json)
         {
+            return ParseSettings(json, false);
+        }
+
+        internal static TransparentConfig ForDiscovery(string json)
+        {
+            return ParseSettings(json, true);
+        }
+
+        static TransparentConfig ParseSettings(string json, bool discovering)
+        {
             object parsed;
             try
             {
@@ -102,7 +112,7 @@ namespace ClaudeGuard
                 Fail("settings.json 字段 core 必须是有效的 mihomo.exe 绝对 Windows 路径");
             }
 
-            string expectedExitIP = CheckExpectedExitIP(root["expectedExitIP"]);
+            string expectedExitIP = discovering ? null : CheckExpectedExitIP(root["expectedExitIP"]);
             int port = CheckPort(root["port"]);
             string interfaceName = CheckInterface(root["interface"]);
             Dictionary<string, object> proxy = BuildProxy(root["node"]);
@@ -318,7 +328,7 @@ namespace ClaudeGuard
             return text;
         }
 
-        private static string CheckExpectedExitIP(object value)
+        internal static string CheckExpectedExitIP(object value)
         {
             string text = value as string;
             if (text == null) Fail("settings.json 字段 expectedExitIP 必须是字符串");
@@ -329,7 +339,7 @@ namespace ClaudeGuard
             if (text.IndexOf(':') >= 0 && text.IndexOfAny(new[] {'%', '[', ']'}) < 0 &&
                 IPAddress.TryParse(text, out ip) && ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 &&
                 IsPublicIPv6(ip.GetAddressBytes())) return ip.ToString();
-            throw new InvalidDataException("settings.json 字段 expectedExitIP 必须是公网单播 IP 地址");
+            throw new InvalidDataException("预期出口 IP 为空或为保留地址。请先导入实际节点，点击“检测出口 IP”，核对后保存。");
         }
         private static string CheckPublicIPv4(object value)
         {
