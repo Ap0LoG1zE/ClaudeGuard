@@ -23,6 +23,7 @@ sudo apt install python3-venv python3-yaml build-essential linux-libc-dev bubble
 | 启动 Clash 与守护，然后打开 Claude | `claude-guard stack` |
 | 只启动受保护桌面版 | `claude-guard desktop` |
 | 运行 Claude Code 或 Node | `claude-guard code`、`claude-guard node --version` |
+| 打开隔离 Chrome 或测评页 | `claude-guard browser`、`claude-guard browser score` |
 | 独立用户目录启动 Edge | `claude-guard edge` |
 | 以网络命名空间运行其他命令 | `claude-guard run curl -I https://example.org` |
 | 只读检测，成功时导出两路结果 | `claude-guard check --out /tmp/guard-check.json` |
@@ -57,6 +58,17 @@ sudo apt install python3-venv python3-yaml build-essential linux-libc-dev bubble
 - 不改全局代理、Clash 分流、系统 IPv6、局域网或 Docker 网络。启用后，主动通过 ClaudeGuard 启动的其他命令也使用这条路径。直接从系统启动的普通程序不使用它。全局 IPv6 检测开启时，如果其他网卡获得全局 IPv6 地址，仅暂停受保护会话。
 - 范围为经启动器管理的连接。仅使用系统 BPF 的普通入口仍可访问其他本机回环服务，不自动绑定该节点。外部浏览器、宿主 Unix 服务、已有连接和恶意本机程序不在保证范围内。不得将出口检测理解为所有流量的证明。
 - 系统直连锁与 nftables 规则的安装独立于应用，严格模式不要求改写整机防火墙。节点凭据和个人配置不放入仓库。
+
+## 隔离浏览器
+
+适用于 GNOME Wayland、原生 Google Chrome 稳定版和已配置的专属节点。需要 `runc`、`util-linux` 和可用的用户命名空间。中文显示建议安装 `fonts-droid-fallback`。已使用 Docker 的主机可先用 `runc --version` 检查现有运行时，避免替换容器组件。启动器不调用 Docker，也不下载容器镜像。
+
+在应用菜单选择「ClaudeGuard · 隔离浏览器」进入 Claude 网页版。也可以在托盘选择「在隔离 Chrome 中测评」，或先关闭隔离窗口再运行 `claude-guard browser score`。后者会打开第三方网站，网站可看到代理出口 IP。只允许一个会话，已打开时可在窗口内新建标签页。
+
+- 独立的 HOME、Cookie、缓存和历史记录保存在 `~/.local/share/claude-guard-browser/home/`。退出和卸载时保留。不要将此目录提交到 GitHub。容器内不提供宿主密钥环，避免在其中保存密码。下载文件可在该目录的 Downloads 子目录查找。
+- 使用英语区域设置和独立字体目录。默认 `browser_timezone` 为 `America/Los_Angeles`，可在设置中改为其他 IANA 时区，关闭隔离窗口后重新启动生效。不会自动推断节点时区。宿主时区检查仍由 `system_timezone` 控制。诊断页读取宿主信息。
+- 每次创建临时根目录，挂入只读运行依赖、Wayland 套接字、专用可写目录和代理套接字。独立网络空间仅有回环接口。Chrome 保留自身沙箱，禁用同步、扩展、GPU 加速、QUIC 和非代理 WebRTC UDP。未设置专属节点或隔离失败时不退回普通 Chrome。
+- 仅作用于该入口。没有改变 Claude Desktop、Code、Edge、普通 Chrome 或系统字体。宿主文件、音视频、输入法、硬件密钥、系统集成和部分字体可能不可用。Wayland 剪贴板仍可能与宿主交互。网站仍可观察设备、渲染和出口等信号，不能保证匿名或账号可用。
 
 ## 2. 网络与配置
 
@@ -101,7 +113,7 @@ claude-guard open inbox
 ```bash
 sudo apt install clang libbpf-dev linux-libc-dev build-essential desktop-file-utils
 ./ubuntu/build-deb.sh
-sudo apt install ./dist/claude-guard_0.2.2+ubuntu2_amd64.deb bpftool nftables
+sudo apt install ./dist/claude-guard_0.2.2+ubuntu3_amd64.deb bpftool nftables
 systemctl --user daemon-reload
 claude-guard tray
 ```

@@ -54,3 +54,17 @@ sudo ./test-lock.sh --disposable-vm
 - 在共享端口仍可用时停止专属服务，观察到已启动的受管会话冻结、专属请求失败。重新启动服务并触发复查后观察到恢复。复测时请先保存工作，中断期间可能需要重试应用请求。
 - IPv6 检查包含回环、IPv4 映射、外部 IPv6 目的地址和 UDP。测试可执行文件匹配桌面版、CLI 路径时返回权限拒绝。对照进程可连接 IPv4 映射的本地服务。实测主机没有公网 IPv6 默认路由，因此没有验证双栈公网连通性。
 - 前后对比 IPv4 主路由、IPv6 路由、策略路由和现有 Clash 配置，结果一致。局域网例外及 Docker 网桥仍使用原接口。Docker 服务在运行，当前账号无 Docker 套接字权限，未验证容器内的端到端请求。
+
+## ubuntu3 隔离浏览器
+
+在普通桌面用户的会话中运行以下命令。最后一项需要原生 Chrome 和 runc，使用临时目录与本地 Unix 套接字模拟 HTTP 网站，无需账号或实际代理。未设置环境变量时会跳过这项测试。
+
+```bash
+cd ubuntu
+CG_TEST_CHROME=1 python3 -m unittest
+```
+
+- Ubuntu 26.04 amd64、GNOME Wayland、Chrome 158、runc 1.4.0。28 项通过。实测仅有 lo，IPv4 和 IPv6 测试地址无法直连，未挂载宿主主目录或会话总线。两次打开同一临时配置，网页均读到 en-US、en 和 America/Los_Angeles。
+- 在普通 systemd 用户会话启动安装后的 `claude-guard browser score`，验证重复启动被拒绝，进程位于 claudeguard.slice 下对应 scope 内，手动冻结与恢复该 scope 成功。专属代理 TLS 和 IPv6 拒绝检查通过。
+- 在同一代理节点用两个临时 Chrome 窗口访问[第三方测评页](https://fuck-claude.vercel.app/zh/)。对照组使用中文语言、上海时区、系统字体，得 64/100。隔离组使用英语、美国太平洋时区、受限字体目录，得 2/100，命中 Emoji 渲染。两次 IP 纯净度均为 58/100。仅为当次观测，不作为自动化断言或账号风险预测。测试用调试端口仅在临时网络空间内开启，发行启动器不启用调试端口。
+- 未用账号登录或发送聊天请求，未验证音视频通话、硬件密钥、所有 CJK 字形、Docker 容器业务或整机重启。

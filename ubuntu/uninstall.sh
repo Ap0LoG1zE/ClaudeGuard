@@ -20,10 +20,10 @@ if base.is_symlink():raise SystemExit('拒绝删除符号链接目录')
 if base.exists() and not (base/'guard.py').is_file():raise SystemExit('未识别安装目录')
 if base.exists():shutil.rmtree(base)
 (home/'.local/bin/claude-guard').unlink(missing_ok=True)
-for mode in ['desktop','check','clean','tray','stack-only']:
+for mode in ['desktop','browser','check','clean','tray','stack-only']:
     (home/f'.local/share/applications/claude-guard-{mode}.desktop').unlink(missing_ok=True)
 for unit in ['claude-guard.service','claude-guard-node.service','claude-guard-inbox.service','claude-guard-tray.service','claudeguard.slice']:
     (home/'.config/systemd/user'/unit).unlink(missing_ok=True)
 PY
 if $live; then systemctl --user daemon-reload; fi
-echo "已保留配置、日志、上传目录和管理员策略。"
+echo "已保留隔离浏览器数据、配置、日志、上传目录和管理员策略。"

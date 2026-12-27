@@ -8,6 +8,7 @@
   "allowed_regions": [],
   "check_tun_egress": true,
   "endpoints": ["https://ipwho.is/", "https://api.ip.sb/geoip", "https://www.cloudflare.com/cdn-cgi/trace"],
+  "browser_timezone": "America/Los_Angeles",
   "system_timezone": "",
   "auto_fix_timezone": false,
   "poll_seconds": 1.5,

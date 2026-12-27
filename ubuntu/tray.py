@@ -169,6 +169,8 @@ def tray():
     menu.append(title)
     for label, args in [
         ("启动 Claude 桌面版", ["desktop"]),
+        ("启动隔离 Chrome", ["browser"]),
+        ("在隔离 Chrome 中测评", ["browser", "score"]),
         ("启动独立 Edge", ["edge"]),
         ("启动 Clash 与守护", ["stack-only"]),
         ("立即检测", ["refresh"]),

@@ -54,6 +54,10 @@ def validate(values):
         raise ValueError("无效接口名")
     if cfg["check_tun_egress"] and not cfg["tun"]:
         raise ValueError("检查 TUN 出口需要接口名称")
+    try:
+        ZoneInfo(cfg["browser_timezone"])
+    except (ValueError, ZoneInfoNotFoundError) as e:
+        raise ValueError("无效浏览器时区") from e
     if cfg["system_timezone"]:
         try:
             ZoneInfo(cfg["system_timezone"])

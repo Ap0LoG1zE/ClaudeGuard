@@ -1,6 +1,7 @@
 """ClaudeGuard for Ubuntu. The host owns the only proxy forwarding gate."""
 
 import asyncio as aio
+import fcntl
 import json
 import os
 import shutil
@@ -47,13 +48,28 @@ def proxy_env(url):
     return env
 
 
-async def launch(config, command, desktop=False):
+async def launch(config, command, desktop=False, browser_profile=None):
     gate = Gate(config["proxy_port"], config["strict_node"])
     with tempfile.TemporaryDirectory(
         prefix="cg-", dir=os.getenv("XDG_RUNTIME_DIR")
     ) as tmp:
+        unit = "claudeguard-" + uuid.uuid4().hex + ".scope"
         path = tmp + "/proxy"
-        if desktop:
+        if browser_profile is not None:
+            from browser import sandbox
+
+            server = await aio.start_unix_server(gate.accept, path)
+            child, clean = sandbox(
+                browser_profile, path, config["browser_timezone"], command[0], unit=unit
+            )
+            args = [
+                "/usr/bin/env",
+                "-i",
+                *(f"{k}={v}" for k, v in clean.items()),
+                *child,
+            ]
+            env = None
+        elif desktop:
             if (
                 config["strict_node"]
                 and not Path("/run/claude-guard-lock.active").exists()
@@ -95,7 +111,6 @@ async def launch(config, command, desktop=False):
             env = None
         async with server:
             gate.switch(True)
-            unit = "claudeguard-" + uuid.uuid4().hex + ".scope"
             proc = await aio.create_subprocess_exec(
                 "systemd-run",
                 "--quiet",
@@ -114,6 +129,10 @@ async def launch(config, command, desktop=False):
                 if watch.done():
                     watch.result()
                 result = end.result()
+                if result and browser_profile is not None:
+                    report(
+                        f"隔离浏览器退出，状态码 {result}，请检查 Chrome、Wayland 与用户命名空间"
+                    )
                 if result and desktop and command[0] == "claude-desktop":
                     report(
                         f"桌面版退出，状态码 {result}，请在终端运行 claude-guard desktop 查看详情"
@@ -129,7 +148,7 @@ async def main(mode="desktop", *args):
     if mode == "nodes":
         os.execv("/usr/bin/python3", ["python3", str(ROOT / "strict_node.py"), "keys"])
     if mode in ("help", "--help", "-h"):
-        print("""claude-guard desktop | code [ARGS] | edge | node [ARGS] | run COMMAND [ARGS]
+        print("""claude-guard desktop | code [ARGS] | browser [score] | edge | node [ARGS] | run COMMAND [ARGS]
 claude-guard tray | stack-only | stack | settings | details | signals | nodes
 claude-guard check [--out PATH] | test | status | refresh | stop | unblock
 claude-guard clean [FILES...] | folder | inbox | open {inbox,cleaned,originals,quarantine,reports,log}""")
@@ -196,7 +215,7 @@ claude-guard clean [FILES...] | folder | inbox | open {inbox,cleaned,originals,q
     if mode == "refresh":
         ctl("reload-or-restart", UNIT)
         return 0
-    if mode not in ("check", "desktop", "code", "test", "run", "edge"):
+    if mode not in ("check", "desktop", "code", "test", "run", "edge", "browser"):
         raise ValueError("未知命令")
     config = load()
     if mode == "check":
@@ -210,9 +229,26 @@ claude-guard clean [FILES...] | folder | inbox | open {inbox,cleaned,originals,q
             + str({k: v.get("country", "未验证") for k, v in routes.items()})
         )
         return 0
+    if mode == "browser":
+        from browser import target
+
+        url = target(args)
+        if not config["strict_node"]:
+            raise RuntimeError("隔离浏览器要求先配置 strict_node")
     await ready()
     if load() != config:
         raise RuntimeError("配置已变更，请重新启动")
+    if mode == "browser":
+        base = Path.home() / ".local/share/claude-guard-browser"
+        base.mkdir(parents=True, mode=0o700, exist_ok=True)
+        with (base / "session.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise RuntimeError(
+                    "请先关闭已运行的隔离浏览器，或在其中打开新标签页"
+                ) from None
+            return await launch(config, [url], browser_profile=base / "home")
     if mode == "desktop":
         if (Path.home() / ".config/Claude/SingletonSocket").exists():
             raise RuntimeError("请先完全退出正在运行的 Claude Desktop")
