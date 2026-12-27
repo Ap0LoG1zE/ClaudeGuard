@@ -55,7 +55,7 @@ system_region="$region/system_region.py"
 desktop_entry="$region/desktop_entry.py"
 code_check="$region/code_check.py"
 claude_menu="$region/claude-menu"
-desktop_file="$root/usr/share/applications/claude-guard-panel.desktop"
+desktop_file="$root/usr/share/applications/io.github.ClaudeGuard.RegionPanel.desktop"
 login_service="$root/usr/lib/systemd/user/region-login.service"
 
 for f in "$panel" "$system_region" "$desktop_entry" "$code_check" \
@@ -63,6 +63,12 @@ for f in "$panel" "$system_region" "$desktop_entry" "$code_check" \
     [ -f "$f" ] || fail "缺少文件: ${f#"$root"}"
 done
 [ -x "$claude_menu" ] || fail "claude-menu 不可执行: ${claude_menu#"$root"}"
+icon=io.github.ClaudeGuard.RegionPanel
+cmp "$root/usr/lib/claude-guard/icons/$icon.svg" "$root/usr/share/icons/hicolor/scalable/apps/$icon.svg"
+entries=("$root"/usr/share/applications/*.desktop)
+[ "${#entries[@]}" -eq 1 ] || fail "应当只有一个应用入口"
+grep -Fxq "Icon=$icon" "$desktop_file" || fail "应用图标不一致"
+grep -Fxq 'Name=ClaudeGuard' "$desktop_file" || fail "应用名称不一致"
 pass "文件齐全且 claude-menu 可执行"
 
 # 3. 新增文件不得包含硬编码个人 /home/ 路径

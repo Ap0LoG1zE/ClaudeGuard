@@ -5,6 +5,7 @@ import fcntl
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -144,6 +145,28 @@ async def launch(config, command, desktop=False, browser_profile=None):
                 await aio.gather(watch, return_exceptions=True)
 
 
+def desktop_busy(profile):
+    """Allow Electron to clean its own stale socket after a logout."""
+    sock = profile / "SingletonSocket"
+    if not sock.exists():
+        return False
+    try:
+        host, pid = (profile / "SingletonLock").readlink().name.rsplit("-", 1)
+        if host != socket.gethostname() or not pid.isdigit() or Path("/proc",pid).exists():
+            return True
+        if not sock.is_symlink() or sock.resolve().name != "SingletonSocket":
+            return True
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(0.3)
+            try:
+                client.connect(str(sock))
+            except ConnectionRefusedError:
+                return False
+    except (OSError, ValueError):
+        pass
+    return True
+
+
 async def main(mode="desktop", *args):
     if mode == "panel":
         os.execv("/usr/bin/python3", ["python3", str(ROOT / "region/panel.py"), *args])
@@ -252,7 +275,7 @@ claude-guard clean [FILES...] | folder | inbox | open {inbox,cleaned,originals,q
                 ) from None
             return await launch(config, [url], browser_profile=base / "home")
     if mode == "desktop":
-        if (Path.home() / ".config/Claude/SingletonSocket").exists():
+        if desktop_busy(Path.home() / ".config/Claude"):
             raise RuntimeError("请先完全退出正在运行的 Claude Desktop")
         command = ["claude-desktop", "--disable-setuid-sandbox"]
         command.extend(

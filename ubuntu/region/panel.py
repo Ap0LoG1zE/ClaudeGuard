@@ -15,10 +15,29 @@ from gi.repository import Adw, Gio, GLib, Gtk, Gdk
 import system_region as sr
 import code_check
 import desktop_entry
+import session_check as sc
 
 ROOT = Path(__file__).resolve().parent
 GUARD = 'claude-guard.service'
 LOGIN = 'region-login.service'
+TOOLS = [
+    ('网络与守护', [
+        ('stack-only', '启动 Clash 与守护'), ('tray', '守护面板'),
+        ('check', '检查出口'), ('settings', '守护设置')]),
+    ('浏览器与文件', [
+        ('browser', '隔离浏览器'), ('score', '隔离浏览器检测'),
+        ('clean', '清理文件')]),
+    ('区域检测 · 临时 Chrome', [
+        ('native', '保留 Linux 标识'), ('temporary', '模拟 macOS 标识')]),
+]
+
+
+def tool_command(key):
+    if key in ('native', 'temporary'):
+        return [sys.executable, str(ROOT/'launch.py')] + (['--native'] if key=='native' else [])
+    return [str(code_check.GUARD)] + (['browser','score'] if key=='score' else [key])
+
+
 GROUPS = [
     ('系统与区域', 'preferences-system-time-symbolic', [
         ('zone','系统时区'), ('auto','自动时区'), ('login','登录时复检'),
@@ -70,15 +89,19 @@ def collect():
     for key, name in [('boot',GUARD),('login',LOGIN)]:
         value = unit(name,'is-enabled')
         if value:
-            flag(key, value=='enabled','已启用','未启用')
+            rows[key] = ('已启用','plain') if value=='enabled' else ('手动','muted')
     flag('lock',unit('claude-guard-lock.service',user=False)=='active' and
          Path('/run/claude-guard-lock.active').exists(),'已开启','未开启')
     if not strict:
         for key in ('node', 'lock'):
             if rows.get(key, ('', ''))[1] != 'good':
                 rows[key] = ('未开启（可选）','muted')
+    data = {}
     try:
-        rows['check'] = health(json.loads((sr.HOME/'.local/state/claude-guard/status.json').read_text()))
+        data = json.loads((sc.STATE/'status.json').read_text())
+        rows['check'] = health(data)
+        if data.get('config_version') != sc.CONFIG.stat().st_mtime_ns or data.get('strict_node') != strict:
+            rows['check'] = ('配置待复检','warn')
     except (OSError, ValueError, TypeError, KeyError):
         rows['check'] = ('暂无结果','warn')
     try:
@@ -122,16 +145,13 @@ def collect():
     except (OSError,ValueError,AttributeError):
         pass
     procs = set(query('ps','-u',str(os.getuid()),'-o','comm=').lower().splitlines())
-    for k, name in [('browser','chrome'),('desktop','claude-desktop'),('code','claude'),('hermes','hermes')]:
+    for k, name in [('browser','chrome'),('hermes','hermes')]:
         flag(k,name in procs,'运行中','未运行',False)
+    rows['phase'] = sc.phase(sc.login_id(query))
+    required = ['daemon','check'] + (['lock','node'] if strict else [])
+    rows['ready'] = all(rows.get(key, ('',''))[1]=='good' for key in required)
+    rows.update(sc.applications(data.get('sessions',{}), rows['ready']))
     return rows
-
-
-def repair():
-    sr.run('systemctl','--user','enable','--now',GUARD,LOGIN)
-    sr.run('systemctl','--user','restart',LOGIN)
-    if network_options()[0]:
-        sr.run('systemctl','--user','start','claude-guard-node.service')
 
 
 CSS = b"""
@@ -161,6 +181,8 @@ class Panel(Adw.Application):
         self.busy = False
         self.loading = False
         self.active = None
+        self.verified = None
+        self.first = True
 
     def do_activate(self):
         if self.props.active_window:
@@ -169,22 +191,23 @@ class Panel(Adw.Application):
         style = Gtk.CssProvider()
         style.load_from_data(CSS)
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(),style,800)
-        self.win = Adw.ApplicationWindow(application=self,title='系统区域切换',default_width=810,default_height=810)
+        self.win = Adw.ApplicationWindow(application=self,title='ClaudeGuard · 保护与隔离',default_width=810,default_height=810)
+        self.win.set_icon_name(self.get_application_id())
         self.win.connect('close-request',lambda *_: self.busy)
         self.overlay = Adw.ToastOverlay()
         self.win.set_content(self.overlay)
         view = Adw.ToolbarView()
         self.overlay.set_child(view)
         bar = Adw.HeaderBar()
-        bar.set_title_widget(Adw.WindowTitle(title='系统区域切换',subtitle='本机状态'))
+        bar.set_title_widget(Adw.WindowTitle(title='ClaudeGuard · 保护与隔离',subtitle='手动模式'))
         self.refresh_btn = Gtk.Button(icon_name='view-refresh-symbolic',tooltip_text='立即刷新')
         self.refresh_btn.connect('clicked',lambda *_: self.refresh())
         bar.pack_start(self.refresh_btn)
         self.probe = Gtk.Button(label='检查 Claude Code')
         self.probe.connect('clicked',lambda *_: self.start('auth'))
         bar.pack_start(self.probe)
-        self.fix = Gtk.Button(label='修复自启与自动时区')
-        self.fix.connect('clicked',self.confirm_repair)
+        self.fix = Gtk.Button(label='准备重登',css_classes=['suggested-action'])
+        self.fix.connect('clicked',lambda *_: self.start('prepare'))
         bar.pack_end(self.fix)
         view.add_top_bar(bar)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -207,13 +230,30 @@ class Panel(Adw.Application):
         self.action.connect('clicked',self.toggle)
         summary.append(self.action)
         controls = Gtk.Box(spacing=12)
-        self.open_app = Gtk.Button(label='打开 Claude 桌面版',css_classes=['suggested-action'])
+        self.open_app = Gtk.Button(label='打开 Claude 桌面版')
         self.open_app.connect('clicked',lambda *_: self.start('open'))
         controls.append(self.open_app)
-        self.once = Gtk.CheckButton(label='下次登录 Ubuntu 时自动打开 Claude（仅一次）',
-                                    active=desktop_entry.ONCE.exists())
-        self.once.connect('toggled',self.schedule)
-        controls.append(self.once)
+        self.code = Gtk.Button(label='打开 Claude Code')
+        self.code.connect('clicked',lambda *_: self.start('code'))
+        controls.append(self.code)
+        self.verify = Gtk.Button(label='启动守护并自检')
+        self.verify.connect('clicked',lambda *_: self.start('verify'))
+        controls.append(self.verify)
+        menu = Gio.Menu()
+        for title, tools in TOOLS:
+            section = Gio.Menu()
+            for key, text in tools:
+                action = Gio.SimpleAction.new(key,None)
+                action.connect('activate',lambda a,_: self.launch_tool(a.get_name()))
+                self.win.add_action(action)
+                section.append(text,'win.'+key)
+            menu.append_section(title,section)
+        self.tools = Gtk.MenuButton(label='更多工具',menu_model=menu)
+        self.tools.set_halign(Gtk.Align.END)
+        self.tools.set_hexpand(True)
+        controls.append(self.tools)
+        self.open_app.set_sensitive(False)
+        self.code.set_sensitive(False)
         body.append(controls)
         grid = Gtk.Grid(column_spacing=16,row_spacing=16,column_homogeneous=True)
         body.append(grid)
@@ -262,37 +302,56 @@ class Panel(Adw.Application):
             return
         self.active = sr.BACKUP.exists()
         self.action.set_sensitive(True)
-        self.action.set_label('恢复原区域' if self.active else '切换到 UTC')
+        self.action.set_label('恢复原区域' if self.active else '切换区域（可选）')
         warnings = 0
         for key,w in self.values.items():
             text,style = rows.get(key,('未知','warn'))
             warnings += int(style=='warn')
             w.set_label(text)
             w.set_css_classes(['badge',style])
-        zone = rows.get('zone',('未知',))[0]
-        self.mode.set_label(f'{zone}   ·   '+('有原始备份' if self.active else '未保存备份'))
-        hint = '切换前将保存当前区域和应用偏好。'
-        if self.active:
-            hint = '恢复区域后，守护仍会自启，自动时区保持关闭。' if sr.login_policy() and rows.get('boot',('',''))[1]=='good' else '可恢复备份中的时区、语言和应用偏好。'
+        phase = rows.get('phase','unknown')
+        returned = phase == 'returned'
+        first, self.first = self.first, False
+        if first and returned:
+            self.start('verify')
+            return
+        if not rows.get('ready'):
+            self.verified = None
+        if self.verified:
+            try:
+                version, checked = self.verified
+                if version != sc.CONFIG.stat().st_mtime_ns or time.monotonic()-checked > 900:
+                    self.verified = None
+            except OSError:
+                self.verified = None
+        passed = bool(self.verified and rows.get('ready'))
+        prefix = {'pending':'等待注销重登', 'returned':'已确认重登',
+                  'idle':'当前会话','unknown':'登录会话未知'}[phase]
+        if phase=='pending':
+            title, hint = prefix, '保存工作并注销 Ubuntu。重新登录后手动打开此面板，系统将检查两种启动方式。'
+        elif any(rows.get(k, ('',''))[1]=='warn' for k in ('desktop','code')):
+            title, hint = prefix+' · 应用保护未确认', '检查下方应用状态。请退出未受控的应用并通过本面板重新打开。'
+        elif passed:
+            title = prefix+' · 网络隔离自检通过'
+            hint = '已测试 Desktop 与 Code 的直连阻断和代理连通性。实际进程状态见下方「本机应用」。'
+        else:
+            title = prefix+' · '+('待自检' if rows.get('ready') else '保护未就绪')
+            hint = '点击「准备重登」记录当前会话，或直接启动守护并自检。自检不发送模型消息。'
+        self.mode.set_label(title)
         self.hint.set_label(hint)
+        self.fix.set_sensitive(phase!='pending')
+        for button, key in [(self.open_app,'desktop'), (self.code,'code')]:
+            button.set_sensitive(passed and phase!='pending' and rows.get(key, ('',))[0]=='未运行')
         self.note.set_label(time.strftime('%H:%M:%S')+' 更新    ·    每 8 秒刷新    ·    '+
-                            (f'{warnings} 项需检查' if warnings else '守护与启动检查正常')+
-                            '    ·    应用状态仅指进程。请单独检查 Claude Code。')
+                            f'{warnings} 项需检查    ·    网络自检结果保留 15 分钟，不代表账号已登录。')
 
-    def schedule(self,button):
+    def launch_tool(self,key):
         try:
-            desktop_entry.schedule(button.get_active())
-        except OSError:
-            button.set_sensitive(False)
-            self.overlay.add_toast(Adw.Toast(title='未能更改登录启动项，请检查目录权限。'))
-
-    def confirm_repair(self,*_):
-        dlg = Adw.AlertDialog(heading='修复启动设置？',body='启用并启动 ClaudeGuard，关闭自动时区，并在每次登录时复检。保留当前时区和区域备份。')
-        dlg.add_response('cancel','取消')
-        dlg.add_response('ok','修复')
-        dlg.set_response_appearance('ok',Adw.ResponseAppearance.SUGGESTED)
-        dlg.connect('response',lambda _,value: self.start('repair') if value=='ok' else None)
-        dlg.present(self.win)
+            subprocess.run(['systemd-run','--user','--quiet','--collect',
+                            '--property=Type=exec','--property=PartOf=graphical-session.target',
+                            *tool_command(key)],check=True,timeout=5)
+        except (OSError,subprocess.SubprocessError):
+            self.overlay.add_toast(Adw.Toast(title='启动失败，请检查用户服务。'))
 
     def toggle(self,*_):
         self.start('restore' if self.active else 'on')
@@ -301,8 +360,12 @@ class Panel(Adw.Application):
         if self.busy:
             return
         self.busy = True
-        for w in (self.action,self.fix,self.refresh_btn,self.probe,self.open_app):
+        for w in (self.action,self.fix,self.refresh_btn,self.probe,self.verify,self.tools,self.code,self.open_app):
             w.set_sensitive(False)
+        if action=='verify':
+            self.verified = None
+            self.mode.set_label('正在验证网络隔离…')
+            self.hint.set_label('检查守护状态、IPv4 / IPv6 直连阻断和代理 HTTPS。')
         self.note.set_label('正在处理，请等待系统提示…')
         def worker():
             msg = None
@@ -312,9 +375,17 @@ class Panel(Adw.Application):
                     msg = '已请求打开 Claude 桌面版。'
                 elif action in ('auth','send'):
                     msg = code_check.check(collect(), send=action=='send')
-                elif action=='repair':
-                    repair()
-                    msg = '已应用启动设置，网络检查可能需要几秒。'
+                elif action=='prepare':
+                    sc.mark(sc.login_id(query), True, sr.atomic)
+                    msg = '已记录本次登录。请保存工作后自行注销。'
+                elif action=='verify':
+                    current = sc.login_id(query)
+                    if sc.phase(current)=='returned':
+                        sc.mark(current, False, sr.atomic)
+                    self.verified = sc.test(code_check.GUARD)
+                    msg = '两种启动方式的网络自检均已通过。'
+                elif action=='code':
+                    subprocess.Popen(['x-terminal-emulator','-e',str(code_check.GUARD),'code'],cwd=sr.HOME)
                 else:
                     subprocess.run([sys.executable,str(ROOT/'system_region.py'),action,'--gui'],check=True)
             except Exception as e:
@@ -324,8 +395,10 @@ class Panel(Adw.Application):
 
     def done(self,msg):
         self.busy = False
-        for w in (self.action,self.fix,self.refresh_btn,self.probe,self.open_app):
+        for w in (self.action,self.fix,self.refresh_btn,self.probe,self.verify,self.tools,self.code,self.open_app):
             w.set_sensitive(True)
+        self.open_app.set_sensitive(False)
+        self.code.set_sensitive(False)
         if isinstance(msg,tuple):
             ready, text = msg
             if ready:

@@ -3,7 +3,7 @@ set -euo pipefail
 umask 022
 cd "$(dirname "$0")"
 [ "$(dpkg --print-architecture)" = amd64 ]
-version=0.2.2+ubuntu4
+version=0.2.2+ubuntu7
 out="${1:-../dist}"
 mkdir -p "$out"
 root=$(mktemp -d)
@@ -33,25 +33,6 @@ exec /usr/bin/python3 /usr/lib/claude-guard/guard.py "$@"
 EOF
 chmod 755 "$lib/claude-guard"
 ln -s ../lib/claude-guard/claude-guard "$root/usr/bin/claude-guard"
-for mode in desktop browser check clean tray stack-only; do
-    case "$mode" in
-        tray) name="守护面板";;
-        stack-only) name="启动 Clash 与守护";;
-        browser) name="隔离浏览器";;
-        desktop) name="Claude 桌面版";;
-        check) name="检查出口";;
-        clean) name="清理文件";;
-    esac
-    cat > "$apps/claude-guard-$mode.desktop" <<EOF
-[Desktop Entry]
-Name=ClaudeGuard · $name
-Type=Application
-Icon=/usr/lib/claude-guard/icons/cg-healthy.svg
-Exec=/usr/bin/claude-guard $mode
-Categories=Utility;
-Terminal=false
-EOF
-done
 ./install-region.sh "$lib" "$units" "$apps" /usr/bin/claude-guard
 desktop-file-validate "$apps"/*.desktop
 cat > "$root/DEBIAN/control" <<EOF

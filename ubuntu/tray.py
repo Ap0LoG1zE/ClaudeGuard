@@ -204,7 +204,8 @@ def tray():
         d = read()
         state = d["state"]
         title.set_label("ClaudeGuard   ·   " + LABELS[state])
-        indicator.set_icon_full("cg-" + state, LABELS[state])
+        icon = "io.github.ClaudeGuard.RegionPanel" if state == "healthy" else "cg-" + state
+        indicator.set_icon_full(icon, LABELS[state])
         return True
 
     update()

@@ -30,6 +30,8 @@ if base.is_symlink():raise SystemExit('拒绝删除符号链接目录')
 if base.exists() and not (base/'guard.py').is_file():raise SystemExit('未识别安装目录')
 if base.exists():shutil.rmtree(base)
 (home/'.local/bin/claude-guard').unlink(missing_ok=True)
+(home/'.local/share/icons/hicolor/scalable/apps/io.github.ClaudeGuard.RegionPanel.svg').unlink(missing_ok=True)
+(home/'.local/share/applications/io.github.ClaudeGuard.RegionPanel.desktop').unlink(missing_ok=True)
 for mode in ['panel','desktop','browser','check','clean','tray','stack-only']:
     (home/f'.local/share/applications/claude-guard-{mode}.desktop').unlink(missing_ok=True)
 for unit in ['region-login.service','region-claude-menu.path','region-claude-menu.service','claude-guard.service','claude-guard-node.service','claude-guard-inbox.service','claude-guard-tray.service','claudeguard.slice']:

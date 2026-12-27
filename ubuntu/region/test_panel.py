@@ -12,15 +12,6 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(panel.health(dict(data, state='blocked'))[1], 'warn')
         self.assertEqual(panel.health(dict(data, healthy=False))[1], 'warn')
 
-    @patch('panel.network_options', return_value=(True, 'tun0'))
-    @patch('panel.sr.run')
-    def test_repair(self, run, options):
-        panel.repair()
-        self.assertEqual(run.call_count, 3)
-        self.assertIn('enable', run.call_args_list[0].args)
-        self.assertIn(panel.LOGIN, run.call_args_list[1].args)
-        self.assertNotIn(panel.GUARD, run.call_args_list[1].args)
-
     def test_mode(self):
         actions = []
         class Fake:
@@ -33,8 +24,11 @@ class PanelTest(unittest.TestCase):
         panel.Panel.toggle(fake)
         self.assertEqual(actions, ['restore', 'on'])
 
-    @patch('panel.network_options', return_value=(False, 'tun0'))
-    @patch('panel.sr.run')
-    def test_shared_repair(self, run, options):
-        panel.repair()
-        self.assertEqual(run.call_count, 2)
+    def test_tool_menu(self):
+        keys = [key for _, tools in panel.TOOLS for key, _ in tools]
+        self.assertEqual(len(keys),len(set(keys)))
+        for mode in ('browser','check','clean','stack-only','tray','settings'):
+            self.assertIn(mode,keys)
+            self.assertEqual(panel.tool_command(mode),[str(panel.code_check.GUARD),mode])
+        self.assertEqual(panel.tool_command('score')[1:],['browser','score'])
+        self.assertEqual(panel.tool_command('native'),panel.tool_command('temporary')+['--native'])
