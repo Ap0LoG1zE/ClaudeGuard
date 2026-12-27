@@ -1,0 +1,6 @@
+[Unit]
+Description=Watch the user Claude desktop entry for app rewrites
+[Path]
+PathChanged=%h/.local/share/applications/com.anthropic.Claude.desktop
+[Install]
+WantedBy=default.target

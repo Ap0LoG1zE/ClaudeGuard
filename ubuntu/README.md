@@ -4,10 +4,25 @@
 
 ## 1. 安装和启动
 
+**直接安装 DEB**　在下载目录执行以下命令。已有用户级安装的机器请先阅读本文末尾的卸载说明。先恢复区域设置并退出受保护应用，避免旧的用户服务覆盖新版。安装不会删除个人配置，也不会自动修改时区或打开 Claude。
+
+```bash
+sudo apt install ./claude-guard_0.2.2+ubuntu4_amd64.deb
+systemctl --user daemon-reload
+/usr/bin/claude-guard panel
+```
+
+**系统区域切换**　这是从 fuck-claude 整合的可选 GNOME 面板。仅需网络守护时可以跳过区域切换。先按下文配置代理并确认网络检查通过。面板每 8 秒刷新，显示服务、用户区域、Chrome Default 配置、应用进程和 Hermes 默认模型。Claude Code 的登录检查和发送测试消息分开确认，后者可能消耗额度。安装包不含 Claude 客户端、代理订阅或账号，也不能保证账号可用。
+
+1. 从应用菜单打开「ClaudeGuard · 系统区域切换」。按需选择「修复自启与自动时区」，确认后启用用户守护，登录时关闭 GNOME 自动时区。该选项独立于区域备份。
+2. 如需切换，先退出 Chrome、Claude Desktop 和受保护会话。切换会更改**全机时区和默认语言**为 UTC 和美式英语，需要 en_US.UTF-8 和系统授权。当前账户的登录语言、区域格式、字体过滤、Chrome Default 语言和 WebRTC、已有客户端语言和匹配的守护时区也会调整。同步的 Chrome 偏好可能影响其他设备。原值保存在 `~/.local/state/region-switch/original.json`，请勿删除。
+3. 勾选「下次登录 Ubuntu 时自动打开 Claude（仅一次）」，保存工作后注销并重新登录。网络检查通过后才尝试启动，超时可从面板手动打开。恢复时再次退出应用，点击恢复并重新登录。若启用了登录复检，恢复后自动时区仍关闭。要恢复备份中的自动时区，先运行 `systemctl --user disable --now region-login.service` 再恢复。
+4. 默认不改原 Claude 图标。如需接管现有用户菜单，执行 `systemctl --user enable --now region-claude-menu.path` 和 `systemctl --user start region-claude-menu.service`。仅处理标准的用户级 Claude Desktop 启动项。
+
 **用户级安装** 在仓库根目录运行。已有依赖时可跳过第一行。需要 GNOME 用户会话、systemd、cgroup v2、本地 HTTP 或混合代理，以及想启动的应用。使用普通用户执行安装脚本。
 
 ```bash
-sudo apt install python3-venv python3-yaml build-essential linux-libc-dev bubblewrap curl libnotify-bin iproute2 python3-gi gir1.2-gtk-3.0 gir1.2-appindicator3-0.1 fontconfig
+sudo apt install python3-venv python3-yaml build-essential linux-libc-dev bubblewrap curl libnotify-bin iproute2 python3-gi gir1.2-gtk-3.0 gir1.2-appindicator3-0.1 fontconfig gir1.2-gtk-4.0 gir1.2-adw-1 zenity accountsservice locales gsettings-desktop-schemas dbus-user-session
 ./ubuntu/install.sh
 ~/.local/bin/claude-guard settings
 ~/.local/bin/claude-guard stack-only
@@ -113,7 +128,7 @@ claude-guard open inbox
 ```bash
 sudo apt install clang libbpf-dev linux-libc-dev build-essential desktop-file-utils
 ./ubuntu/build-deb.sh
-sudo apt install ./dist/claude-guard_0.2.2+ubuntu3_amd64.deb bpftool nftables
+sudo apt install ./dist/claude-guard_0.2.2+ubuntu4_amd64.deb bpftool nftables
 systemctl --user daemon-reload
 claude-guard tray
 ```
@@ -135,6 +150,14 @@ sudo /usr/lib/claude-guard/firewall.sh apply "$(id -u)"
 sudo /usr/lib/claude-guard/firewall.sh status "$(id -u)"
 # 撤销
 sudo /usr/lib/claude-guard/firewall.sh remove "$(id -u)"
+```
+
+卸载前请在面板取消一次性启动并恢复区域。DEB 用户如启用过登录复检或菜单接管，先执行以下命令。需要重新启用自动时区时，可在 GNOME 日期和时间设置中打开。
+
+```bash
+systemctl --user disable --now region-login.service region-claude-menu.path
+systemctl --user stop region-claude-menu.service
+/usr/bin/python3 /usr/lib/claude-guard/region/desktop_entry.py undo
 ```
 
 卸载前先正常退出受保护应用，撤销已启用的管理员规则。用户安装运行 `./ubuntu/uninstall.sh`。DEB 安装先停止用户服务，再执行 `sudo apt remove claude-guard` 和 `systemctl --user daemon-reload`。配置、上传目录、报告与日志均保留。

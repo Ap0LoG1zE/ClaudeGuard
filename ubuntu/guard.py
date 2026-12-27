@@ -145,11 +145,13 @@ async def launch(config, command, desktop=False, browser_profile=None):
 
 
 async def main(mode="desktop", *args):
+    if mode == "panel":
+        os.execv("/usr/bin/python3", ["python3", str(ROOT / "region/panel.py"), *args])
     if mode == "nodes":
         os.execv("/usr/bin/python3", ["python3", str(ROOT / "strict_node.py"), "keys"])
     if mode in ("help", "--help", "-h"):
         print("""claude-guard desktop | code [ARGS] | browser [score] | edge | node [ARGS] | run COMMAND [ARGS]
-claude-guard tray | stack-only | stack | settings | details | signals | nodes
+claude-guard panel | tray | stack-only | stack | settings | details | signals | nodes
 claude-guard check [--out PATH] | test | status | refresh | stop | unblock
 claude-guard clean [FILES...] | folder | inbox | open {inbox,cleaned,originals,quarantine,reports,log}""")
         return 0

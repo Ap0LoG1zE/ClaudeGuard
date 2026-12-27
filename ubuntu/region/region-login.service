@@ -1,0 +1,13 @@
+[Unit]
+Description=Keep automatic timezone off and recheck ClaudeGuard at desktop login
+PartOf=graphical-session.target
+Before=org.gnome.SettingsDaemon.Datetime.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/gsettings set org.gnome.desktop.datetime automatic-timezone false
+ExecStart=/bin/sh -c 'if /usr/bin/systemctl --user --quiet is-enabled claude-guard.service; then /usr/bin/systemctl --user --no-block start claude-guard.service; fi'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=graphical-session-pre.target

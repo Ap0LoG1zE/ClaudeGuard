@@ -68,3 +68,12 @@ CG_TEST_CHROME=1 python3 -m unittest
 - 在普通 systemd 用户会话启动安装后的 `claude-guard browser score`，验证重复启动被拒绝，进程位于 claudeguard.slice 下对应 scope 内，手动冻结与恢复该 scope 成功。专属代理 TLS 和 IPv6 拒绝检查通过。
 - 在同一代理节点用两个临时 Chrome 窗口访问[第三方测评页](https://fuck-claude.vercel.app/zh/)。对照组使用中文语言、上海时区、系统字体，得 64/100。隔离组使用英语、美国太平洋时区、受限字体目录，得 2/100，命中 Emoji 渲染。两次 IP 纯净度均为 58/100。仅为当次观测，不作为自动化断言或账号风险预测。测试用调试端口仅在临时网络空间内开启，发行启动器不启用调试端口。
 - 未用账号登录或发送聊天请求，未验证音视频通话、硬件密钥、所有 CJK 字形、Docker 容器业务或整机重启。
+
+## 区域面板和 DEB
+
+从仓库根目录运行。区域测试使用临时配置和模拟的系统接口，覆盖切换、恢复、回滚、Chrome 冲突、登录任务、守护模式和模型回复判断。DEB 检查只在临时目录解包。上述检查不验证真实的系统授权、注销重登、账号权限或在线推理。
+
+```bash
+(cd ubuntu/region && /usr/bin/python3 -m unittest)
+./ubuntu/test-region-deb.sh ./dist/claude-guard_0.2.2+ubuntu4_amd64.deb
+```

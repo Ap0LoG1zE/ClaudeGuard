@@ -39,6 +39,7 @@ EOF
 done
 mkdir -p "$HOME/.config/systemd/user"
 cp claudeguard.slice claude-guard*.service "$HOME/.config/systemd/user/"
+./install-region.sh "$base" "$HOME/.config/systemd/user" "$apps" "$HOME/.local/bin/claude-guard"
 if [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ] && [ "$HOME" = "$(getent passwd "$(id -u)" | cut -d: -f6)" ]; then
     systemctl --user daemon-reload
     systemctl --user try-restart claude-guard.service claude-guard-tray.service

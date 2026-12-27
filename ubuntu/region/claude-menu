@@ -1,0 +1,19 @@
+#!/bin/sh
+# Only forward deep links to an existing managed Electron instance.
+if [ -S "$HOME/.config/Claude/SingletonSocket" ] && [ -L "$HOME/.config/Claude/SingletonLock" ]; then
+    pid=$(readlink "$HOME/.config/Claude/SingletonLock")
+    pid=${pid##*-}
+    case "$pid" in ''|*[!0-9]*) exit 1 ;; esac
+    if [ "$(readlink "/proc/$pid/exe")" = /usr/lib/claude-desktop/claude-desktop ] &&
+       grep -Eq '/claudeguard[.]slice/claudeguard-[a-f0-9]+[.]scope(/|$)' "/proc/$pid/cgroup"; then
+        case "${1:-}" in
+            claude://*) exec /usr/bin/claude-desktop "$1" ;;
+            '') exec /usr/bin/claude-desktop ;;
+        esac
+    fi
+fi
+# Always use the guard from this installation.
+case "$0" in
+    /usr/lib/claude-guard/*) exec /usr/bin/claude-guard desktop "$@" ;;
+    *) exec "$HOME/.local/bin/claude-guard" desktop "$@" ;;
+esac

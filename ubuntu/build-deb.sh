@@ -3,7 +3,7 @@ set -euo pipefail
 umask 022
 cd "$(dirname "$0")"
 [ "$(dpkg --print-architecture)" = amd64 ]
-version=0.2.2+ubuntu3
+version=0.2.2+ubuntu4
 out="${1:-../dist}"
 mkdir -p "$out"
 root=$(mktemp -d)
@@ -52,6 +52,7 @@ Categories=Utility;
 Terminal=false
 EOF
 done
+./install-region.sh "$lib" "$units" "$apps" /usr/bin/claude-guard
 desktop-file-validate "$apps"/*.desktop
 cat > "$root/DEBIAN/control" <<EOF
 Package: claude-guard
@@ -60,7 +61,7 @@ Section: utils
 Priority: optional
 Architecture: amd64
 Maintainer: ClaudeGuard Ubuntu contributors <noreply@users.noreply.github.com>
-Depends: libc6, python3 (>= 3.11), python3-gi, python3-yaml, python3-pypdf, gir1.2-gtk-3.0, gir1.2-appindicator3-0.1 | gir1.2-ayatanaappindicator3-0.1, bubblewrap, curl, libnotify-bin, iproute2, systemd, procps, libglib2.0-bin, xdg-utils, fontconfig, tzdata, util-linux
+Depends: libc6, python3 (>= 3.11), python3-gi, python3-yaml, python3-pypdf, gir1.2-gtk-3.0, gir1.2-appindicator3-0.1 | gir1.2-ayatanaappindicator3-0.1, bubblewrap, curl, libnotify-bin, iproute2, systemd, procps, libglib2.0-bin, xdg-utils, fontconfig, tzdata, util-linux, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.5), zenity, accountsservice, locales, gsettings-desktop-schemas, dbus-user-session
 Suggests: runc, bpftool, nftables, google-chrome-stable, fonts-droid-fallback
 Description: Claude network supervisor and upload metadata cleaner
  User-session launcher, GTK tray and optional system policy for Ubuntu.
