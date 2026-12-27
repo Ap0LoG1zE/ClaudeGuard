@@ -7,15 +7,15 @@
 **直接安装 DEB**　在下载目录执行以下命令。已有用户级安装的机器请先阅读本文末尾的卸载说明。先恢复区域设置并退出受保护应用，避免旧的用户服务覆盖新版。安装不会删除个人配置，也不会自动修改时区或打开 Claude。
 
 ```bash
-sudo apt install ./claude-guard_0.2.2+ubuntu7_amd64.deb
+sudo apt install ./claude-guard_0.2.2+ubuntu8_amd64.deb
 systemctl --user daemon-reload
 /usr/bin/claude-guard panel
 ```
 
 **系统区域切换**　这是从 fuck-claude 整合的可选 GNOME 面板。仅需网络守护时可以跳过区域切换。先按下文配置代理并确认网络检查通过。面板每 8 秒刷新，显示服务、用户区域、Chrome Default 配置、应用进程和 Hermes 默认模型。Claude Code 的登录检查和发送测试消息分开确认，后者可能消耗额度。安装包不含 Claude 客户端、代理订阅或账号，也不能保证账号可用。
 
-1. 打开「ClaudeGuard」，点击「准备重登」。面板只记录当前图形会话，不自动注销、不启动客户端。沿用旧版时如需取消守护自启，执行 `systemctl --user disable claude-guard.service region-login.service`，并取消旧版一次性启动项。
-2. 如需切换，先退出 Chrome、Claude Desktop 和受保护会话。切换会更改**全机时区和默认语言**为 UTC 和美式英语，需要 en_US.UTF-8 和系统授权。当前账户的登录语言、区域格式、字体过滤、Chrome Default 语言和 WebRTC、已有客户端语言和匹配的守护时区也会调整。同步的 Chrome 偏好可能影响其他设备。原值保存在 `~/.local/state/region-switch/original.json`，请勿删除。
+1. 打开「ClaudeGuard」，点击「一键开启保护」。守护启动并通过网络自检后，面板记录当前登录会话，提示保存工作并注销。此操作不更改区域设置，也不自动注销或打开客户端。沿用旧版时如需取消守护自启，执行 `systemctl --user disable claude-guard.service region-login.service`，并取消旧版一次性启动项。
+2. 如需切换区域，请在高级设置中操作。先退出 Chrome、Claude Desktop 和受保护会话。切换会更改**全机时区和默认语言**为 UTC 和美式英语，需要 en_US.UTF-8 和系统授权。当前账户的登录语言、区域格式、字体过滤、Chrome Default 语言和 WebRTC、已有客户端语言和匹配的守护时区也会调整。同步的 Chrome 偏好可能影响其他设备。原值保存在 `~/.local/state/region-switch/original.json`，请勿删除。
 3. 保存工作并注销，重新登录后手动打开面板。面板按需启动守护并运行 `claude-guard test`。通过后手动打开 Desktop 或 Code。自检有效期 15 分钟，过期可重新自检。客户端未运行时仅表示启动路径通过测试。Desktop 检查启动父进程与 seccomp，Code 检查受管分组和独立网络命名空间。这些检查不代表虚拟机级隔离，也不验证账号。恢复区域后请再次注销登录。
 4. 默认不改原 Claude 图标。如需接管现有用户菜单，执行 `systemctl --user enable --now region-claude-menu.path` 和 `systemctl --user start region-claude-menu.service`。仅处理标准的用户级 Claude Desktop 启动项。
 
@@ -31,7 +31,7 @@ sudo apt install python3-venv python3-yaml build-essential linux-libc-dev bubble
 
 安装器只在应用自己的虚拟环境安装 pypdf。更新时保留配置。若找不到命令，请用完整路径。**DEB 与用户级安装二选一**，优先卸载旧版，避免用户单元遮盖系统单元。管理员安装包构建方式见下文。
 
-在应用菜单搜索 ClaudeGuard。桌面版、Code、自检和区域切换在主面板。点击「更多工具」可使用隔离浏览器、检查出口、清理文件、区域检测和守护工具。选择「启动 Clash 与守护」会检查代理，必要时启动 Clash Verge 并等待就绪。选择「守护面板」可单独启动托盘和守护，图标需要 AppIndicators 扩展。首次切换前请完全退出原来的 Claude。托盘显示橙底手势表示配置允许放行，不能证明系统直连锁已安装或某个客户端已受保护。
+在应用菜单搜索 ClaudeGuard。首页显示保护状态和应用入口。在「高级设置」中可以手动自检、检查 Code 登录和切换或恢复区域。点击其中的「更多工具」可使用隔离浏览器、检查出口、清理文件、区域检测和守护工具。选择「启动 Clash 与守护」会检查代理，必要时启动 Clash Verge 并等待就绪。选择「守护面板」可单独启动托盘和守护，图标需要 AppIndicators 扩展。首次切换前请完全退出原来的 Claude。托盘显示橙底手势表示配置允许放行，不能证明系统直连锁已安装或某个客户端已受保护。
 
 | 操作 | 终端命令 |
 |---|---|
@@ -128,7 +128,7 @@ claude-guard open inbox
 ```bash
 sudo apt install clang libbpf-dev linux-libc-dev build-essential desktop-file-utils
 ./ubuntu/build-deb.sh
-sudo apt install ./dist/claude-guard_0.2.2+ubuntu7_amd64.deb bpftool nftables
+sudo apt install ./dist/claude-guard_0.2.2+ubuntu8_amd64.deb bpftool nftables
 systemctl --user daemon-reload
 claude-guard tray
 ```

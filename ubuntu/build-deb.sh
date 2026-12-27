@@ -3,7 +3,7 @@ set -euo pipefail
 umask 022
 cd "$(dirname "$0")"
 [ "$(dpkg --print-architecture)" = amd64 ]
-version=0.2.2+ubuntu7
+version=0.2.2+ubuntu8
 out="${1:-../dist}"
 mkdir -p "$out"
 root=$(mktemp -d)

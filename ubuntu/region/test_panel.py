@@ -32,3 +32,22 @@ class PanelTest(unittest.TestCase):
             self.assertEqual(panel.tool_command(mode),[str(panel.code_check.GUARD),mode])
         self.assertEqual(panel.tool_command('score')[1:],['browser','score'])
         self.assertEqual(panel.tool_command('native'),panel.tool_command('temporary')+['--native'])
+
+    def test_home(self):
+        for phase, passed, failed, state, action in [
+            ('idle',False,False,'idle','prepare'),
+            ('pending',True,False,'wait','logout'),
+            ('returned',False,True,'error','verify'),
+            ('returned',False,False,'error','verify'),
+            ('returned',True,False,'safe',''),
+            ('unknown',True,False,'error','refresh'),
+            ('idle',False,True,'error','prepare')
+        ]:
+            with self.subTest(phase=phase, passed=passed, failed=failed):
+                view = panel.home_state({'phase':phase}, passed, failed)
+                self.assertEqual((view[0],view[-1]), (state,action))
+
+    def test_running_unverified(self):
+        for client in ('desktop','code'):
+            rows = {'phase':'returned',client:('保护未确认','warn')}
+            self.assertEqual(panel.home_state(rows,True,False)[0],'error')

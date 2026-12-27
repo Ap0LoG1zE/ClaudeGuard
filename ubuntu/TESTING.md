@@ -75,5 +75,5 @@ CG_TEST_CHROME=1 python3 -m unittest
 
 ```bash
 (cd ubuntu/region && /usr/bin/python3 -m unittest)
-./ubuntu/test-region-deb.sh ./dist/claude-guard_0.2.2+ubuntu7_amd64.deb
+./ubuntu/test-region-deb.sh ./dist/claude-guard_0.2.2+ubuntu8_amd64.deb
 ```

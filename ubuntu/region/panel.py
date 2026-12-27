@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""本机 GNOME 区域与守护面板。状态采集只读，不启动被检查的程序。"""
+"""GNOME 守护面板。手动开启与重登复检分开验证网络保护。"""
 import json
 import os
 import subprocess
@@ -155,10 +155,17 @@ def collect():
 
 
 CSS = b"""
-.summary { background: #123b41; color: #ffffff; border-radius: 18px; padding: 20px 22px; }
-.summary .hint { color: #c1e4df; }
-.summary .accent { background: #bcf3d9; color: #103b36; border-radius: 11px; padding: 9px 16px; font-weight: bold; }
-.summary .accent:hover { background: #daf9eb; }
+.hero { border-radius: 22px; padding: 24px 20px; background: #143a3c; color: #ffffff; }
+.hero .subtitle { color: #c9e4df; font-size: 0.97em; }
+.hero .emblem { background: #30595c; color: #ceefeb; border-radius: 50%; padding: 14px; }
+.hero .emblem.safe { background: #a5f5cc; color: #12513e; }
+.hero .emblem.wait { background: #ffe2ae; color: #824506; }
+.hero .emblem.error { background: #ffd6cc; color: #922f18; }
+.hero .primary { color: #103b36; background: #bcf3d9; border-radius: 13px; padding: 11px 22px; font-weight: bold; }
+.hero .primary:hover { background: #daf9eb; }
+.hero .primary:disabled { opacity: 0.55; }
+.client { padding: 15px 16px; }
+.client .launch { padding: 7px 18px; border-radius: 12px; }
 .metric { padding: 8px 15px; }
 .group { font-weight: bold; font-size: 1.06em; }
 .good { color: #107452; background: #dff5ea; }
@@ -174,6 +181,26 @@ def label(text, cls=None):
     return w
 
 
+def home_state(rows, passed, failed):
+    phase = rows.get('phase','unknown')
+    if phase == 'pending':
+        return ('wait','等待重新登录','请保存工作并注销 Ubuntu，登录后再打开 ClaudeGuard。','注销 Ubuntu…','logout')
+    returned = phase == 'returned'
+    if phase == 'unknown':
+        return ('error','无法确认登录状态','请在 Ubuntu 图形桌面中打开面板。','重新读取','refresh')
+    if failed or (returned and not passed):
+        return ('error','重登后保护未就绪' if returned else '保护未就绪',
+                '网络自检未通过或已过期。请重新检查，详情见高级设置。',
+                '重新检查' if returned else '重试开启','verify' if returned else 'prepare')
+    if any(rows.get(k, ('',''))[1]=='warn' for k in ('desktop','code')):
+        return ('error','应用保护未确认','请退出下方标记异常的应用，再从这里打开。',
+                '重新检查' if passed else '一键开启保护','verify' if passed else 'prepare')
+    if passed:
+        return ('safe','重登后保护已就绪' if returned else '当前网络保护已就绪',
+                '网络隔离自检通过。下方显示各应用的实际状态。','','')
+    return ('idle','等待开启保护','开启后请注销并重新登录，再打开 ClaudeGuard 查看结果。','一键开启保护','prepare')
+
+
 class Panel(Adw.Application):
     def __init__(self):
         super().__init__(application_id='io.github.ClaudeGuard.RegionPanel')
@@ -183,6 +210,8 @@ class Panel(Adw.Application):
         self.active = None
         self.verified = None
         self.first = True
+        self.failed = False
+        self.next_action = None
 
     def do_activate(self):
         if self.props.active_window:
@@ -191,7 +220,7 @@ class Panel(Adw.Application):
         style = Gtk.CssProvider()
         style.load_from_data(CSS)
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(),style,800)
-        self.win = Adw.ApplicationWindow(application=self,title='ClaudeGuard · 保护与隔离',default_width=810,default_height=810)
+        self.win = Adw.ApplicationWindow(application=self,title='ClaudeGuard',default_width=478,default_height=565)
         self.win.set_icon_name(self.get_application_id())
         self.win.connect('close-request',lambda *_: self.busy)
         self.overlay = Adw.ToastOverlay()
@@ -199,54 +228,91 @@ class Panel(Adw.Application):
         view = Adw.ToolbarView()
         self.overlay.set_child(view)
         bar = Adw.HeaderBar()
-        bar.set_title_widget(Adw.WindowTitle(title='ClaudeGuard · 保护与隔离',subtitle='手动模式'))
-        self.refresh_btn = Gtk.Button(icon_name='view-refresh-symbolic',tooltip_text='立即刷新')
-        self.refresh_btn.connect('clicked',lambda *_: self.refresh())
-        bar.pack_start(self.refresh_btn)
-        self.probe = Gtk.Button(label='检查 Claude Code')
-        self.probe.connect('clicked',lambda *_: self.start('auth'))
-        bar.pack_start(self.probe)
-        self.fix = Gtk.Button(label='准备重登',css_classes=['suggested-action'])
-        self.fix.connect('clicked',lambda *_: self.start('prepare'))
-        bar.pack_end(self.fix)
+        bar.set_title_widget(Adw.WindowTitle(title='ClaudeGuard'))
         view.add_top_bar(bar)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         view.set_content(scroll)
-        clamp = Adw.Clamp(maximum_size=990,tightening_threshold=920)
-        scroll.set_child(clamp)
+        home = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=16,
+                       margin_start=22,margin_end=22,margin_top=8,margin_bottom=18)
+        scroll.set_child(home)
+        hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12,css_classes=['hero'])
+        home.append(hero)
+        self.emblem = Gtk.Image(icon_name='security-medium-symbolic',pixel_size=36,halign=Gtk.Align.CENTER)
+        self.emblem.add_css_class('emblem')
+        hero.append(self.emblem)
+        self.mode = Gtk.Label(label='正在读取保护状态',css_classes=['title-1'])
+        hero.append(self.mode)
+        self.hint = Gtk.Label(wrap=True,justify=Gtk.Justification.CENTER,max_width_chars=32,
+                              css_classes=['subtitle'])
+        hero.append(self.hint)
+        self.fix = Gtk.Button(label='请稍候',css_classes=['primary'],margin_top=5,sensitive=False)
+        self.fix.connect('clicked',self.primary)
+        hero.append(self.fix)
+        clients = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,css_classes=['card'])
+        home.append(clients)
+        self.badges = {}
+        for key,title,icon,action in [('desktop','Claude Desktop','computer-symbolic','open'),
+                                      ('code','Claude Code','utilities-terminal-symbolic','code')]:
+            if key=='code':
+                clients.append(Gtk.Separator())
+            row = Gtk.Box(spacing=14,css_classes=['client'])
+            row.append(Gtk.Image(icon_name=icon,pixel_size=24))
+            text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3,hexpand=True)
+            text.append(label(title,'heading'))
+            self.badges[key] = label('检查中','dim-label')
+            text.append(self.badges[key])
+            row.append(text)
+            button = Gtk.Button(label='打开',sensitive=False,valign=Gtk.Align.CENTER,css_classes=['launch'])
+            button.connect('clicked',lambda _,a=action:self.start(a))
+            row.append(button)
+            clients.append(row)
+            setattr(self, 'open_app' if key=='desktop' else 'code', button)
+        more = Gtk.Button(css_classes=['flat'])
+        link = Gtk.Box(spacing=7,halign=Gtk.Align.CENTER)
+        link.append(Gtk.Image(icon_name='preferences-system-symbolic'))
+        link.append(label('高级设置'))
+        link.append(Gtk.Image(icon_name='go-next-symbolic'))
+        more.set_child(link)
+        home.append(more)
+        self.advanced = Adw.Window(title='高级设置',transient_for=self.win,modal=True,
+                                   hide_on_close=True,default_width=810,default_height=755)
+        more.connect('clicked',lambda *_: self.advanced.present())
+        self.details = Adw.ToastOverlay()
+        self.advanced.set_content(self.details)
+        self.advanced.set_destroy_with_parent(True)
+        view = Adw.ToolbarView()
+        self.details.set_child(view)
+        bar = Adw.HeaderBar()
+        bar.set_title_widget(Adw.WindowTitle(title='高级设置'))
+        view.add_top_bar(bar)
+        self.refresh_btn = Gtk.Button(icon_name='view-refresh-symbolic',tooltip_text='立即刷新')
+        self.refresh_btn.connect('clicked',lambda *_: self.refresh())
+        bar.pack_start(self.refresh_btn)
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        view.set_content(scroll)
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=16,
                        margin_start=22,margin_end=22,margin_top=10,margin_bottom=20)
-        clamp.set_child(body)
-        summary = Gtk.Box(spacing=16,css_classes=['summary'])
-        body.append(summary)
-        title = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=5,hexpand=True)
-        self.mode = label('正在读取本机设置','title-2')
-        self.hint = label('','hint')
-        self.hint.set_wrap(True)
-        title.append(self.mode)
-        title.append(self.hint)
-        summary.append(title)
-        self.action = Gtk.Button(label='请稍候',valign=Gtk.Align.CENTER,css_classes=['accent'],sensitive=False)
+        scroll.set_child(body)
+        controls = Gtk.Box(spacing=10)
+        self.action = Gtk.Button(label='切换区域',sensitive=False)
         self.action.connect('clicked',self.toggle)
-        summary.append(self.action)
-        controls = Gtk.Box(spacing=12)
-        self.open_app = Gtk.Button(label='打开 Claude 桌面版')
-        self.open_app.connect('clicked',lambda *_: self.start('open'))
-        controls.append(self.open_app)
-        self.code = Gtk.Button(label='打开 Claude Code')
-        self.code.connect('clicked',lambda *_: self.start('code'))
-        controls.append(self.code)
-        self.verify = Gtk.Button(label='启动守护并自检')
+        controls.append(self.action)
+        self.verify = Gtk.Button(label='网络隔离自检')
         self.verify.connect('clicked',lambda *_: self.start('verify'))
         controls.append(self.verify)
+        self.probe = Gtk.Button(label='检查 Claude Code')
+        self.probe.connect('clicked',lambda *_: self.start('auth'))
+        controls.append(self.probe)
+        actions = Gio.SimpleActionGroup()
+        self.advanced.insert_action_group('tool', actions)
         menu = Gio.Menu()
         for title, tools in TOOLS:
             section = Gio.Menu()
             for key, text in tools:
                 action = Gio.SimpleAction.new(key,None)
                 action.connect('activate',lambda a,_: self.launch_tool(a.get_name()))
-                self.win.add_action(action)
-                section.append(text,'win.'+key)
+                actions.add_action(action)
+                section.append(text,'tool.'+key)
             menu.append_section(title,section)
         self.tools = Gtk.MenuButton(label='更多工具',menu_model=menu)
         self.tools.set_halign(Gtk.Align.END)
@@ -283,6 +349,16 @@ class Panel(Adw.Application):
         self.win.present()
         self.refresh()
         GLib.timeout_add_seconds(8,self.refresh)
+
+    def primary(self,*_):
+        if self.next_action == 'refresh':
+            self.refresh()
+        elif self.next_action:
+            self.start(self.next_action)
+
+    def toast(self, text):
+        overlay = self.details if self.advanced.get_visible() else self.overlay
+        overlay.add_toast(Adw.Toast(title=GLib.markup_escape_text(text)))
 
     def refresh(self):
         if not self.busy and not self.loading:
@@ -325,23 +401,22 @@ class Panel(Adw.Application):
             except OSError:
                 self.verified = None
         passed = bool(self.verified and rows.get('ready'))
-        prefix = {'pending':'等待注销重登', 'returned':'已确认重登',
-                  'idle':'当前会话','unknown':'登录会话未知'}[phase]
-        if phase=='pending':
-            title, hint = prefix, '保存工作并注销 Ubuntu。重新登录后手动打开此面板，系统将检查两种启动方式。'
-        elif any(rows.get(k, ('',''))[1]=='warn' for k in ('desktop','code')):
-            title, hint = prefix+' · 应用保护未确认', '检查下方应用状态。请退出未受控的应用并通过本面板重新打开。'
-        elif passed:
-            title = prefix+' · 网络隔离自检通过'
-            hint = '已测试 Desktop 与 Code 的直连阻断和代理连通性。实际进程状态见下方「本机应用」。'
-        else:
-            title = prefix+' · '+('待自检' if rows.get('ready') else '保护未就绪')
-            hint = '点击「准备重登」记录当前会话，或直接启动守护并自检。自检不发送模型消息。'
+        state,title,hint,button_text,self.next_action = home_state(rows,passed,self.failed)
+        icon = {'idle':'security-medium-symbolic','safe':'security-high-symbolic',
+                'wait':'system-log-out-symbolic','error':'dialog-warning-symbolic'}[state]
+        self.emblem.set_from_icon_name(icon)
+        self.emblem.set_css_classes(['emblem',state])
         self.mode.set_label(title)
         self.hint.set_label(hint)
-        self.fix.set_sensitive(phase!='pending')
-        for button, key in [(self.open_app,'desktop'), (self.code,'code')]:
-            button.set_sensitive(passed and phase!='pending' and rows.get(key, ('',))[0]=='未运行')
+        self.fix.set_visible(bool(button_text))
+        self.fix.set_label(button_text)
+        self.fix.set_sensitive(True)
+        for button,key in [(self.open_app,'desktop'),(self.code,'code')]:
+            text,style = rows.get(key,('状态未知','warn'))
+            self.badges[key].set_label(text)
+            self.badges[key].set_css_classes(['caption',style,'badge'])
+            self.badges[key].set_halign(Gtk.Align.START)
+            button.set_sensitive(state=='safe' and text=='未运行')
         self.note.set_label(time.strftime('%H:%M:%S')+' 更新    ·    每 8 秒刷新    ·    '+
                             f'{warnings} 项需检查    ·    网络自检结果保留 15 分钟，不代表账号已登录。')
 
@@ -351,7 +426,7 @@ class Panel(Adw.Application):
                             '--property=Type=exec','--property=PartOf=graphical-session.target',
                             *tool_command(key)],check=True,timeout=5)
         except (OSError,subprocess.SubprocessError):
-            self.overlay.add_toast(Adw.Toast(title='启动失败，请检查用户服务。'))
+            self.toast('启动失败，请检查用户服务。')
 
     def toggle(self,*_):
         self.start('restore' if self.active else 'on')
@@ -362,10 +437,14 @@ class Panel(Adw.Application):
         self.busy = True
         for w in (self.action,self.fix,self.refresh_btn,self.probe,self.verify,self.tools,self.code,self.open_app):
             w.set_sensitive(False)
-        if action=='verify':
+        if action in ('prepare','verify'):
+            self.failed = False
+            self.fix.set_visible(False)
+            self.emblem.set_css_classes(['emblem'])
+            self.emblem.set_from_icon_name('content-loading-symbolic')
             self.verified = None
-            self.mode.set_label('正在验证网络隔离…')
-            self.hint.set_label('检查守护状态、IPv4 / IPv6 直连阻断和代理 HTTPS。')
+            self.mode.set_label('正在开启保护…' if action=='prepare' else '正在验证保护…')
+            self.hint.set_label('正在检查 Desktop 和 Code 的网络连接，请稍候。')
         self.note.set_label('正在处理，请等待系统提示…')
         def worker():
             msg = None
@@ -375,27 +454,30 @@ class Panel(Adw.Application):
                     msg = '已请求打开 Claude 桌面版。'
                 elif action in ('auth','send'):
                     msg = code_check.check(collect(), send=action=='send')
-                elif action=='prepare':
-                    sc.mark(sc.login_id(query), True, sr.atomic)
-                    msg = '已记录本次登录。请保存工作后自行注销。'
-                elif action=='verify':
+                elif action in ('prepare','verify'):
                     current = sc.login_id(query)
-                    if sc.phase(current)=='returned':
+                    if action=='verify' and sc.phase(current)=='returned':
                         sc.mark(current, False, sr.atomic)
-                    self.verified = sc.test(code_check.GUARD)
-                    msg = '两种启动方式的网络自检均已通过。'
+                    result = sc.test(code_check.GUARD)
+                    if action=='prepare':
+                        sc.mark(current, True, sr.atomic)
+                    self.verified = result
+                elif action=='logout':
+                    subprocess.run(['gnome-session-quit','--logout'],check=True)
                 elif action=='code':
                     subprocess.Popen(['x-terminal-emulator','-e',str(code_check.GUARD),'code'],cwd=sr.HOME)
                 else:
                     subprocess.run([sys.executable,str(ROOT/'system_region.py'),action,'--gui'],check=True)
             except Exception as e:
+                if action in ("prepare","verify"):
+                    self.failed = True
                 msg = '操作未完成，请检查提示。' if isinstance(e,subprocess.CalledProcessError) else str(e)
             GLib.idle_add(self.done,msg)
         threading.Thread(target=worker,daemon=True).start()
 
     def done(self,msg):
         self.busy = False
-        for w in (self.action,self.fix,self.refresh_btn,self.probe,self.verify,self.tools,self.code,self.open_app):
+        for w in (self.action,self.refresh_btn,self.probe,self.verify,self.tools):
             w.set_sensitive(True)
         self.open_app.set_sensitive(False)
         self.code.set_sensitive(False)
@@ -408,9 +490,9 @@ class Panel(Adw.Application):
             if ready:
                 dlg.add_response('send','发送一条测试消息')
                 dlg.connect('response',lambda _,v: self.start('send') if v=='send' else None)
-            dlg.present(self.win)
+            dlg.present(self.advanced if self.advanced.get_visible() else self.win)
         elif msg:
-            self.overlay.add_toast(Adw.Toast(title=GLib.markup_escape_text(msg)))
+            self.toast(msg)
         self.refresh()
 
 
