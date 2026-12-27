@@ -2,7 +2,7 @@
 
 > **Windows 实验功能**　[透明代理配置与测试](docs/WINDOWS_TRANSPARENT.md) · [配置示例](docs/transparent.example.json)
 >
-> 在 Windows x64 上运行 `.\scripts\build.ps1 -SkipSigning` 编译单文件 `bin\ClaudeGuard.exe`。使用 `--transparent validate` 离线校验配置。透明代理入口由 C# 实现，日常托盘入口保持不变。实际转发需要独立 Mihomo、ProxiFyre 和驱动，尚未完成实机联网验收。
+> 在 Windows x64 上运行 `.\scripts\build.ps1 -SkipSigning` 编译单文件 `bin\ClaudeGuard.exe`。使用 `--transparent validate` 离线校验配置。双击 EXE 打开透明代理配置窗口，关闭窗口后驻留托盘。旧版 TUN 守护入口为 `--tray`。实际转发需要独立 Mihomo、ProxiFyre 和驱动。测试进程通过检查不代表 Desktop 实际流量已通过验证。
 
 > **Ubuntu 用户** 请查看 [Ubuntu 安装、专属节点与防护范围](ubuntu/README.md)。下文是 Windows 版说明。
 

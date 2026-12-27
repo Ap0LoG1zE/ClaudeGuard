@@ -19,7 +19,7 @@ namespace ClaudeGuard
             new HashSet<string>(SettingsFieldList, StringComparer.Ordinal);
 
         private static readonly HashSet<string> SsCiphers =
-            new HashSet<string>(new string[] { "aes-128-gcm", "aes-256-gcm" }, StringComparer.Ordinal);
+            new HashSet<string>(new string[] { "aes-128-gcm", "aes-256-gcm", "2022-blake3-aes-256-gcm" }, StringComparer.Ordinal);
         private static readonly HashSet<string> SsKeys =
             new HashSet<string>(new string[] {
                 "name", "type", "server", "port", "cipher", "password", "udp"
@@ -158,11 +158,20 @@ namespace ClaudeGuard
 
             string cipher = node["cipher"] as string;
             if (cipher == null || !SsCiphers.Contains(cipher))
-                Fail("settings.json 校验失败：字段 cipher 只允许 aes-128-gcm 或 aes-256-gcm");
+                Fail("settings.json 校验失败：不支持该 SS 加密方式");
 
             string password = node["password"] as string;
             if (password == null || password.Length == 0)
                 Fail("settings.json 校验失败：字段 password 必须是非空字符串");
+            if (cipher == "2022-blake3-aes-256-gcm")
+            {
+                try
+                {
+                    if (password.Length != 44 || Convert.FromBase64String(password).Length != 32)
+                        Fail("SS 2022 需要 32 字节的 Base64 密钥。");
+                }
+                catch (FormatException) { Fail("SS 2022 密钥格式错误。"); }
+            }
             if (CodePointCount(password) > 1024 || HasControl(password))
                 Fail("settings.json 校验失败：字段 password 无效");
 

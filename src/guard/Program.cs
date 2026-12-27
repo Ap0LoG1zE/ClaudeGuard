@@ -28,7 +28,7 @@ namespace ClaudeGuard
             ServicePointManager.Expect100Continue = false;
             ServicePointManager.DefaultConnectionLimit = 16;
             try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; } catch { }
-            try { GuardLog.CleanupOnStartup(); } catch { }
+            if (args.Length != 0) { try { GuardLog.CleanupOnStartup(); } catch { } }
             if (Array.IndexOf(args, "--start-stack") >= 0)
             {
                 try
@@ -54,7 +54,7 @@ namespace ClaudeGuard
             }
             string cfgPath = ArgValue(args, "--config") ?? GuardPaths.DefaultConfig;
             GuardConfig cfg;
-            try { cfg = GuardConfig.Load(cfgPath); }
+            try { cfg = args.Length == 0 ? new GuardConfig() : GuardConfig.Load(cfgPath); }
             catch (Exception ex) { GuardLog.Write("config load error: " + ex.Message); return 2; }
             bool hasUnblock = Array.IndexOf(args, "--unblock") >= 0;
             bool hasDirectUnlock = Array.IndexOf(args, "--unlock-direct-lock") >= 0;
@@ -109,13 +109,14 @@ namespace ClaudeGuard
             Application.ThreadException += delegate(object s, System.Threading.ThreadExceptionEventArgs e) { GuardLog.Write("ui exception: " + e.Exception.ToString()); };
             bool created = false;
             using (Mutex mutex = new Mutex(true, @"Local\ClaudeGuardTray", out created))
+            using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\ClaudeGuardShowWindow"))
             {
                 if (!created)
                 {
-                    MessageBox.Show("ClaudeGuard 已在运行。请使用托盘图标操作。", "ClaudeGuard", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    show.Set();
                     return 0;
                 }
-                Application.Run(new TrayContext(cfg));
+                Application.Run(new TrayContext(cfg, args.Length == 0, show));
             }
             return 0;
         }

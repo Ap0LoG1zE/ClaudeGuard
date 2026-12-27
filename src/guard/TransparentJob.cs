@@ -50,14 +50,42 @@ namespace ClaudeGuard
             }
         }
 
+        // Sanitize only child environments. The tray may stay open for hours.
+        internal static bool Excluded(string key)
+        {
+            switch (key.ToUpperInvariant())
+            {
+                case "NODE_OPTIONS": case "NODE_USE_ENV_PROXY": case "MIHOMO_CONFIG": case "CLASH_HOME_DIR":
+                    return true;
+                default:
+                    return key.EndsWith("_PROXY", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        static IntPtr ChildEnvironment()
+        {
+            var values = new System.Collections.Generic.SortedDictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+            foreach (System.Collections.DictionaryEntry item in Environment.GetEnvironmentVariables())
+                if (!Excluded((string)item.Key)) values[(string)item.Key] = (string)item.Value;
+            var block = new StringBuilder();
+            foreach (var item in values) block.Append(item.Key).Append('=').Append(item.Value).Append('\0');
+            return Marshal.StringToHGlobalUni(block.ToString());
+        }
+
         internal Process Start(string exe, string args, string cwd)
         {
             if (handle == IntPtr.Zero) throw new ObjectDisposedException("job");
             Startup si = new Startup { size = Marshal.SizeOf(typeof(Startup)) };
             Child child;
             var cmd = new StringBuilder("\"" + exe + "\" " + args);
-            if (!CreateProcess(exe, cmd, IntPtr.Zero, IntPtr.Zero, false, 0x08000004,
-                IntPtr.Zero, cwd, ref si, out child)) throw new Win32Exception();
+            IntPtr env = ChildEnvironment();
+            try
+            {
+                // CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED
+                if (!CreateProcess(exe, cmd, IntPtr.Zero, IntPtr.Zero, false, 0x08000404,
+                    env, cwd, ref si, out child)) throw new Win32Exception();
+            }
+            finally { Marshal.FreeHGlobal(env); }
             try
             {
                 if (!AssignProcessToJobObject(handle, child.process)) throw new Win32Exception();

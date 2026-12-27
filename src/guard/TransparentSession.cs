@@ -6,13 +6,54 @@ using System.Net.NetworkInformation;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Runtime.InteropServices;
 
 namespace ClaudeGuard
 {
     internal sealed class TransparentSession
     {
         readonly TransparentConfig cfg;
-        Process service;
+        internal const string Ready = "Desktop 已启动，正在监测服务、监听端口和代理出口。";
+        CancellationToken cancel;
+        IProgress<string> progress;
+        void Stage(string text)
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (progress != null) progress.Report(text);
+        }
+
+        bool legacyLock;
+        int servicePid;
+
+        // A normal user can query SCM even when the LocalSystem process denies SYNCHRONIZE.
+        [DllImport("advapi32.dll", CharSet=CharSet.Unicode)]
+        static extern IntPtr OpenSCManager(string machine, string database, uint access);
+        [DllImport("advapi32.dll", CharSet=CharSet.Unicode)]
+        static extern IntPtr OpenService(IntPtr manager, string name, uint access);
+        [DllImport("advapi32.dll")]
+        static extern bool QueryServiceStatusEx(IntPtr service, int level, [Out] uint[] status, int bytes, out int needed);
+        [DllImport("advapi32.dll")]
+        static extern bool CloseServiceHandle(IntPtr handle);
+
+        bool ServiceRunning()
+        {
+            IntPtr manager = OpenSCManager(null, null, 1); // SC_MANAGER_CONNECT
+            if (manager == IntPtr.Zero) return false;
+            IntPtr handle = IntPtr.Zero;
+            try
+            {
+                handle = OpenService(manager, "ProxiFyreService", 4); // SERVICE_QUERY_STATUS
+                int needed;
+                var status = new uint[9]; // SERVICE_STATUS_PROCESS
+                return handle != IntPtr.Zero && QueryServiceStatusEx(handle, 0, status, 36, out needed)
+                    && status[1] == 4 && status[7] == servicePid;
+            }
+            finally
+            {
+                if (handle != IntPtr.Zero) CloseServiceHandle(handle);
+                CloseServiceHandle(manager);
+            }
+        }
         string policy;
         DateTime modified;
 
@@ -23,6 +64,8 @@ namespace ClaudeGuard
             var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, exe), args) {
                 CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true
             };
+            foreach (string key in info.EnvironmentVariables.Keys.Cast<string>().ToArray())
+                if (TransparentJob.Excluded(key)) info.EnvironmentVariables.Remove(key);
             if (nic != null) info.EnvironmentVariables["CG_INTERFACE"] = nic;
             using (var p = Process.Start(info))
             {
@@ -32,6 +75,8 @@ namespace ClaudeGuard
                     p.Kill();
                     throw new InvalidDataException("系统检查超时。");
                 }
+                if (nic != null && p.ExitCode == 2) throw new InvalidDataException("指定的物理网卡未连接。");
+                if (nic != null && p.ExitCode == 4) throw new InvalidDataException("请先启动专用 ProxiFyre 服务。");
                 if (p.ExitCode != 0 || !output.Wait(1000))
                     throw new InvalidDataException(nic == null ? "出口请求失败。" : "请检查物理网卡、旧版防火墙规则和 ProxiFyre 服务。");
                 return output.Result.Trim();
@@ -43,17 +88,22 @@ namespace ClaudeGuard
             // Pass the user-supplied adapter name as data, never as PowerShell code.
             const string script = @"
 $ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
 if (@(Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.Name -eq $env:CG_INTERFACE }).Count -ne 1) {exit 2}
-if (Get-NetFirewallRule -PolicyStore ActiveStore -Enabled True | Where-Object { $_.DisplayName -match '^ClaudeGuard-(Lock|Block)-' }) {exit 3}
+$legacy = @(Get-NetFirewallRule -PolicyStore ActiveStore -Enabled True | Where-Object { $_.DisplayName -match '^ClaudeGuard-(Lock|Block)-' })
 $s=Get-CimInstance Win32_Service -Filter ""Name='ProxiFyreService'""
 if ($s.State -ne 'Running' -or !$s.ProcessId) {exit 4}
 $s.ProcessId
-[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($s.PathName))";
+[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($s.PathName))
+$legacy.Count";
             string id = Execute(@"WindowsPowerShell\v1.0\powershell.exe",
                 "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script)),
                 25000, cfg.InterfaceName);
             var lines = id.Split(new[] {'\r', '\n'}, StringSplitOptions.RemoveEmptyEntries);
-            service = Process.GetProcessById(Int32.Parse(lines[0]));
+            if (lines.Length != 3) throw new InvalidDataException("无法核对服务和防火墙状态。");
+            legacyLock = Int32.Parse(lines[2]) != 0;
+            servicePid = Int32.Parse(lines[0]);
+            if (!ServiceRunning()) throw new InvalidDataException("无法确认 ProxiFyre 服务状态。");
             string command = Encoding.Unicode.GetString(Convert.FromBase64String(lines[1])).Trim();
             string exe = command.StartsWith("\"") ? command.Split('"')[1] : command.Split(' ')[0];
             if (!Path.IsPathRooted(exe)) throw new InvalidDataException("无法确认服务路径。");
@@ -70,7 +120,7 @@ $s.ProcessId
 
         void Monitor(Process engine)
         {
-            if (service.HasExited || File.GetLastWriteTimeUtc(policy) != modified)
+            if (!ServiceRunning() || File.GetLastWriteTimeUtc(policy) != modified)
                 throw new InvalidDataException("服务或规则已变化。");
             if (!NetworkInterface.GetAllNetworkInterfaces().Any(n => n.OperationalStatus == OperationalStatus.Up &&
                 n.Name.Equals(cfg.InterfaceName, StringComparison.OrdinalIgnoreCase)))
@@ -94,10 +144,12 @@ $s.ProcessId
             {
                 Thread.Sleep(700);
                 if (!job.Active) throw new InvalidDataException("Desktop 启动后立即退出。");
+                Stage(Ready);
                 var timer = Stopwatch.StartNew();
                 Task check = null;
                 while (job.Active)
                 {
+                    cancel.ThrowIfCancellationRequested();
                     if (check != null && check.IsCompleted)
                     {
                         check.GetAwaiter().GetResult();
@@ -107,7 +159,7 @@ $s.ProcessId
                     if (check == null && timer.Elapsed.TotalSeconds >= 30)
                         check = Task.Run((Action)ExitIP);
                     Monitor(engine);
-                    Thread.Sleep(500);
+                    cancel.WaitHandle.WaitOne(500);
                 }
             }
         }
@@ -132,20 +184,29 @@ $s.ProcessId
                         Thread.Sleep(150);
                     Monitor(engine);
                     File.Delete(file);
+                    Stage("正在核对代理出口…");
                     ExitIP();
                     Monitor(engine);
+                    cancel.ThrowIfCancellationRequested();
                     if (!checkOnly) Launch(engine);
                 }
             }
             finally
             {
                 File.Delete(file);
-                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                // Windows can retain the database mapping briefly after Job termination.
+                for (int i = 0; i < 30 && Directory.Exists(dir); i++)
+                {
+                    try { Directory.Delete(dir, true); break; }
+                    catch (IOException) { Thread.Sleep(100); }
+                    catch (UnauthorizedAccessException) { Thread.Sleep(100); }
+                }
             }
         }
 
-        internal static void Run(TransparentConfig cfg, bool checkOnly)
+        internal static void Run(TransparentConfig cfg, bool checkOnly, CancellationToken token = default(CancellationToken), IProgress<string> progress = null)
         {
+            if (TransparentDesktop.Admin()) throw new InvalidDataException("请使用普通用户运行。");
             if (!File.Exists(TransparentDesktop.Gate))
                 throw new InvalidDataException("请先执行 prepare。");
             if (!File.Exists(cfg.Desktop) || !File.Exists(cfg.Core))
@@ -154,12 +215,7 @@ $s.ProcessId
                 Process.GetProcessesByName("ClaudeGuard").Length > 1 ||
                 Process.GetProcessesByName("DesktopGate").Length != 0)
                 throw new InvalidDataException("请先退出已有 Desktop 和 Guard 会话。");
-            foreach (string key in Environment.GetEnvironmentVariables().Keys)
-                if (key.EndsWith("_PROXY", StringComparison.OrdinalIgnoreCase) ||
-                    new[] {"NODE_OPTIONS","NODE_USE_ENV_PROXY","MIHOMO_CONFIG","CLASH_HOME_DIR"}.Contains(key.ToUpperInvariant()))
-                    Environment.SetEnvironmentVariable(key, null);
-
-            var session = new TransparentSession(cfg);
+            var session = new TransparentSession(cfg) { cancel = token, progress = progress };
             try
             {
                 using (var gate = File.OpenRead(TransparentDesktop.Gate))
@@ -167,12 +223,27 @@ $s.ProcessId
                     if (gate.Length != new FileInfo(TransparentDesktop.Self).Length ||
                         !File.ReadAllBytes(TransparentDesktop.Gate).SequenceEqual(File.ReadAllBytes(TransparentDesktop.Self)))
                         throw new InvalidDataException("请重新执行 prepare。");
+                    session.Stage("检查物理网卡、防火墙和 ProxiFyre 服务…");
                     session.Inspect();
+                    if (session.legacyLock && !checkOnly)
+                        throw new InvalidDataException("旧版防火墙规则仍在生效，已禁止启动 Desktop。请勿关闭系统防火墙。");
+                    session.Stage("正在探测 DesktopGate 子进程 TCP / UDP…");
                     TransparentProbe.Verify(TransparentDesktop.Gate, cfg.Port);
+                    session.Stage("正在启动独立 Mihomo 并核对监听端口…");
                     session.StartCore(checkOnly);
+                    if (session.legacyLock)
+                        throw new InvalidDataException("测试进程 TCP、UDP 和代理出口通过。旧版防火墙规则仍在生效，Desktop 启动检查未通过。");
                 }
             }
-            finally { if (session.service != null) session.service.Dispose(); }
+            catch (InvalidDataException) { throw; }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception error)
+            {
+                var native = error as System.ComponentModel.Win32Exception;
+                throw new InvalidDataException("会话检查未完成：" + error.GetType().Name +
+                    (native == null ? "" : " (" + native.NativeErrorCode + ")"));
+            }
+
         }
     }
 }

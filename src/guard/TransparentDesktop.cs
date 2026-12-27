@@ -54,7 +54,7 @@ namespace ClaudeGuard
             return Object.Equals(left, right);
         }
 
-        static bool Admin()
+        internal static bool Admin()
         {
             return new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
         }
@@ -90,7 +90,7 @@ namespace ClaudeGuard
             catch { return 1; }
         }
 
-        static void Prepare(TransparentConfig cfg)
+        internal static void Prepare(TransparentConfig cfg)
         {
             if (!Path.GetFileName(Self).Equals("ClaudeGuard.exe", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("请保留 ClaudeGuard.exe 文件名。");
