@@ -1,3 +1,4 @@
+﻿param([switch]$SkipSigning)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
@@ -25,6 +26,8 @@ $exePath = Join-Path $bin 'ClaudeGuard.exe'
 & $csc /nologo /target:winexe /optimize+ /codepage:65001 "/out:$exePath" @refs @sources $iconArg @resourceArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Host 'Built bin\ClaudeGuard.exe'
+
+if ($SkipSigning) { return }
 
 $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert -ErrorAction SilentlyContinue |
     Where-Object { $_.Subject -eq 'CN=Ap0LoG1zE' -and $_.HasPrivateKey } |

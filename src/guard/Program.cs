@@ -20,6 +20,11 @@ namespace ClaudeGuard
         [STAThread]
         public static int Main(string[] args)
         {
+            if (String.Equals(Path.GetFileName(Application.ExecutablePath), "DesktopGate.exe", StringComparison.OrdinalIgnoreCase))
+                return args.Length == 0 ? 2 : TransparentDesktop.Child(args);
+            if (Array.Exists(args, a => String.Equals(a, "--transparent", StringComparison.OrdinalIgnoreCase)))
+                return args[0] == "--transparent" ? TransparentDesktop.Run(args) : 2;
+            if (args.Length > 0 && args[0].StartsWith("--cg-", StringComparison.Ordinal)) return TransparentDesktop.Child(args);
             ServicePointManager.Expect100Continue = false;
             ServicePointManager.DefaultConnectionLimit = 16;
             try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; } catch { }

@@ -1,0 +1,98 @@
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace ClaudeGuard
+{
+    // The child must never execute before KILL_ON_JOB_CLOSE applies to its tree.
+    internal sealed class TransparentJob : IDisposable
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Startup
+        {
+            internal int size;
+            internal IntPtr reserved, desktop, title;
+            internal int x,y,w,h,cols,rows,fill,flags;
+            internal short show, cb;
+            internal IntPtr bytes, stdin, stdout, stderr;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Child { internal IntPtr process, thread; internal int pid, tid; }
+
+        [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr CreateJobObject(IntPtr sa, IntPtr name);
+        [DllImport("kernel32.dll", SetLastError=true)] static extern bool SetInformationJobObject(IntPtr job, int kind, byte[] data, int size);
+        [DllImport("kernel32.dll", SetLastError=true)] static extern bool QueryInformationJobObject(IntPtr job, int kind, [Out] byte[] data, int size, IntPtr used);
+        [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
+        static extern bool CreateProcess(string file, StringBuilder args, IntPtr pa, IntPtr ta, bool inherit, int flags, IntPtr env, string cwd, ref Startup si, out Child child);
+        [DllImport("kernel32.dll", SetLastError=true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+        [DllImport("kernel32.dll")] static extern uint ResumeThread(IntPtr thread);
+        [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr process, int code);
+        [DllImport("kernel32.dll")] static extern bool TerminateJobObject(IntPtr job, int code);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+
+        private IntPtr handle;
+        internal TransparentJob()
+        {
+            handle = CreateJobObject(IntPtr.Zero, IntPtr.Zero);
+            if (handle == IntPtr.Zero) throw new Win32Exception();
+            // JOBOBJECT_EXTENDED_LIMIT_INFORMATION, BasicLimitInformation.LimitFlags
+            byte[] limits = new byte[IntPtr.Size == 8 ? 144 : 112];
+            BitConverter.GetBytes(0x2000).CopyTo(limits, 16);
+            if (!SetInformationJobObject(handle, 9, limits, limits.Length))
+            {
+                var error = new Win32Exception();
+                CloseHandle(handle);
+                handle = IntPtr.Zero;
+                throw error;
+            }
+        }
+
+        internal Process Start(string exe, string args, string cwd)
+        {
+            if (handle == IntPtr.Zero) throw new ObjectDisposedException("job");
+            Startup si = new Startup { size = Marshal.SizeOf(typeof(Startup)) };
+            Child child;
+            var cmd = new StringBuilder("\"" + exe + "\" " + args);
+            if (!CreateProcess(exe, cmd, IntPtr.Zero, IntPtr.Zero, false, 0x08000004,
+                IntPtr.Zero, cwd, ref si, out child)) throw new Win32Exception();
+            try
+            {
+                if (!AssignProcessToJobObject(handle, child.process)) throw new Win32Exception();
+                var result = Process.GetProcessById(child.pid);
+                // Pin the process handle before resuming a possibly short-lived child.
+                var pinned = result.Handle;
+                if (ResumeThread(child.thread) != 1) throw new Win32Exception();
+                return result;
+            }
+            catch { TerminateProcess(child.process, 1); throw; }
+            finally { CloseHandle(child.thread); CloseHandle(child.process); }
+        }
+
+        internal bool Active
+        {
+            get
+            {
+                if (handle == IntPtr.Zero) return false;
+                // JOBOBJECT_BASIC_ACCOUNTING_INFORMATION.ActiveProcesses
+                byte[] counts = new byte[48];
+                if (!QueryInformationJobObject(handle, 1, counts, counts.Length, IntPtr.Zero))
+                    throw new Win32Exception();
+                return BitConverter.ToUInt32(counts, 40) != 0;
+            }
+        }
+        public void Dispose()
+        {
+            if (handle == IntPtr.Zero) return;
+            try
+            {
+                TerminateJobObject(handle, 1);
+                var timer = Stopwatch.StartNew();
+                while (timer.ElapsedMilliseconds < 3000 && Active) System.Threading.Thread.Sleep(10);
+            }
+            finally { CloseHandle(handle); handle = IntPtr.Zero; }
+        }
+    }
+}

@@ -1,4 +1,12 @@
-﻿param([int]$LauncherPid = 0)
+﻿param([int]$LauncherPid = 0, [switch]$TransparentDesktop)
+
+# Opt in before the legacy elevation and Clash configuration paths.
+if ($TransparentDesktop) {
+    $ErrorActionPreference = 'Stop'
+    $entry = Join-Path (Split-Path -Parent $PSScriptRoot) 'bin\ClaudeGuard.exe'
+    $session = Start-Process -FilePath $entry -ArgumentList '--transparent start' -PassThru -Wait
+    exit $session.ExitCode
+}
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
