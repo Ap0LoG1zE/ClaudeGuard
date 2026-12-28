@@ -24,15 +24,15 @@ namespace ClaudeGuard
             menu.Renderer = this;
             menu.BackColor = Background;
             menu.ForeColor = Primary;
-            var font = new Font("Segoe UI", Px(16), FontStyle.Regular, GraphicsUnit.Pixel);
+            var font = new Font("Segoe UI", (float)Math.Floor(13f * scale), FontStyle.Regular, GraphicsUnit.Pixel);
             menu.Font = font;
             menu.Disposed += delegate { font.Dispose(); };
             menu.Padding = new Padding(1, Px(10), 1, Px(10));
-            menu.MinimumSize = new Size(Px(main ? 320 : 220), 0);
+            menu.MinimumSize = new Size(Px(main ? 284 : 196), 0);
             foreach (ToolStripItem item in menu.Items)
             {
                 item.AutoSize = false;
-                item.Size = new Size(menu.MinimumSize.Width - 2, Px(item is ToolStripSeparator ? 20 : 35));
+                item.Size = new Size(menu.MinimumSize.Width - 2, Px(item is ToolStripSeparator ? 17 : 28));
                 item.Padding = Padding.Empty;
                 item.Margin = new Padding(0, item == menu.Items[0] ? Px(8) : 0,
                     0, item == menu.Items[menu.Items.Count - 1] ? Px(8) : 0);
@@ -56,7 +56,7 @@ namespace ClaudeGuard
         void Clip(ToolStrip menu)
         {
             if (menu.Width < 3 || menu.Height < 3) return;
-            using (var shape = Rounded(menu.ClientRectangle, Px(11))) menu.Region = new Region(shape);
+            using (var shape = Rounded(menu.ClientRectangle, Px(8))) menu.Region = new Region(shape);
         }
 
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
@@ -69,7 +69,7 @@ namespace ClaudeGuard
             var bounds = e.ToolStrip.ClientRectangle;
             bounds.Width--; bounds.Height--;
             if (bounds.Width < 2 || bounds.Height < 2) return;
-            using (var shape = Rounded(bounds, Px(11)))
+            using (var shape = Rounded(bounds, Px(8)))
             using (var pen = new Pen(Color.FromArgb(56, 56, 56))) e.Graphics.DrawPath(pen, shape);
         }
 
@@ -89,7 +89,7 @@ namespace ClaudeGuard
 
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
-            var rect = new Rectangle(Px(23), 0, e.ToolStrip.ClientSize.Width - Px(46), e.Item.Height);
+            var rect = new Rectangle(Px(20), 0, e.ToolStrip.ClientSize.Width - Px(40), e.Item.Height);
             const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding |
                 TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
             if (e.Item == header)
@@ -104,7 +104,7 @@ namespace ClaudeGuard
 
         protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
         {
-            int x = e.Item.Owner.ClientSize.Width - Px(25), y = e.Item.Height / 2;
+            int x = e.Item.Owner.ClientSize.Width - Px(22), y = e.Item.Height / 2;
             var state = e.Graphics.Save();
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using (var pen = new Pen(Secondary, 1.5f * scale))
