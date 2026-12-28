@@ -14,13 +14,29 @@
 - 预检只读取当前生效防火墙策略，不增删规则。当前 Desktop 安装目录（含子目录）下的全部 `.exe` 必须已有生效的专用逐路径出站封锁（`ClaudeGuard-Lock-*`，出站阻止、程序路径精确匹配），用于阻止直连回退，**必须保留**。存在生效的全局 `ClaudeGuard-Block-*`、封锁缺失/停用/不完整，或防火墙配置未启用/未使用本地规则时，预检直接失败，不进入独立进程探测或内核检查；不要停用系统防火墙或移除这些逐路径封锁。
 - 限制同第 7 节：仍受 ProxiFyre 子进程跟踪、DNS/回环/IPv6 分片、已有后台实例及 MSIX/系统代理代发等限制，且不覆盖其他本机代理、外部服务、变更路径或应用更新后的新可执行文件；`settings.json` 含明文凭据，只保留在当前用户受限目录。
 
+## 直连封锁和代理分流
+
+Windows 防火墙按程序完整路径封锁所有远程地址，规则在进程启动前就应生效。350 毫秒轮询用于接管进程，不承担首包拦截。Guard 检查生效策略，限定某个用户、动态关键字、地址段或端口的规则不能替代整条程序封锁。程序升级后路径变化到新锁生效之间仍有时间窗口。
+
+[专用代理目的地清单](../src/guard/ProtectedDestinations.cs) 包含 Claude 相关清单及 [OpenAI 官方网络建议](https://help.openai.com/zh-hant/articles/9247338-network-recommendations-for-chatgpt-errors-on-web-and-apps) 列出的 ChatGPT 域名。后缀规则覆盖域名本身和子域，例如 `chatgpt.com` 覆盖 `ws.chatgpt.com`。第三方单独主机按完整域名匹配。用户提供的网段可能包含其他业务，不代表地址归属已核实。
+
+Mihomo 将清单中的连接交给专用节点，末尾的 `MATCH,PINNED` 同样覆盖未列出的连接，不提供直连回退。IP 网段使用 `no-resolve`，避免仅为分流而额外查 DNS。这些规则只对经过专用代理的流量生效。它们不会自动接管浏览器，也不会阻止其他程序或本机代理代发请求。
+
+### 代理未启动时的防护
+
+`audit-locks` 只读核对 Windows 当前生效的本机持久规则。它仅检查设置中选中的目标，报告“未选择”不代表已有防护。审计不启动目标程序，不测试真实流量。缺失规则会返回失败。
+
+`install-locks` 是独立的安装操作，需要管理员授权。它会重新核对当前安装的程序，按完整路径添加缺失的持久出站封锁，并检查规则是否生效，不启动代理、不重启服务，也不移除旧锁。安装前保存工作并关闭选中的应用，已有连接也可能受影响。请先完成安装再使用目标程序。代理未运行时，受保护路径不能直接访问公网。若地址由浏览器、系统服务或其他本机代理代发，程序锁无法核实代发者的出口。
+
+这两个命令均要求有效的设置和当前版本的已注册 Desktop 路径，不要求 Mihomo 正在运行。它们不会修改系统范围的 DNS、浏览器或 TUN 配置。
+
 ## 可选的 Codex 和 Claude Code 防护
 
 这两项功能默认关闭。现有配置无需修改。透明代理托盘固定显示“启动 Codex”。防护未开启或检查未通过时该项不可点击。启用后，Guard 约每 350 毫秒按完整路径查找当前会话内的 Codex 桌面程序和内置 CLI，接管后显示“已接管”。它们依赖已注册的 Claude Desktop、专用 ProxiFyre 和同一套 Mihomo。以下两个布尔字段可独立放在 `settings.json` 顶层。
 
 | 字段 | 默认值 | 开启后匹配的程序 |
 |---|---|---|
-| `protectCodex` | `false` | 当前用户注册的 OpenAI.Codex x64 桌面入口和内置的 `app\resources\codex.exe` |
+| `protectCodex` | `false` | 当前用户注册的 OpenAI.Codex x64 桌面入口、同包的 `app\Codex.exe`（如存在）和内置的 `app\resources\codex.exe` |
 | `protectClaudeCode` | `false` | Claude Desktop 在当前用户 Claude-Data 目录下安装的、签名有效的 Anthropic 原生 Claude Code 版本 |
 
 Guard 按包系列、发布者及清单中的 App 入口定位 Codex。Claude Code 使用版本号目录和 12 位十六进制子目录查找。最终按完整路径生成规则，不匹配同名软件、独立 npm 安装、PATH 中的 CLI 或全局 Node。所有已选路径都必须通过出站封锁检查。升级后重新发现并同步，检测与授权期间存在时间窗口。
@@ -91,11 +107,13 @@ notepad.exe $cfg
 ## 3. 命令行
 
 ```text
-bin\ClaudeGuard.exe --transparent validate|prepare|check|start [--config <path>] [--out <new-path.txt>]
+bin\ClaudeGuard.exe --transparent validate|prepare|audit-locks|install-locks|check|start [--config <path>] [--out <new-path.txt>]
 ```
 
 | 动作 | 作用与要求 |
 |---|---|
+| `audit-locks` | 只读检查已选择程序的持久防火墙封锁。 |
+| `install-locks` | 单独安装并复核持久出站封锁。会请求管理员授权，可能中断目标程序联网。 |
 | `validate` | 离线校验配置格式、字段类型、路径格式和节点参数。有效返回 0，无效返回 2。不检查文件是否存在、服务、网卡、端口占用、实际出口，也不写入规则或启动进程。 |
 | `prepare` | 校验路径并生成专用规则文件，不修改服务。 |
 | `check` | 临时启动 B，检查服务、规则、监听归属、环境和出口后关闭 B。不启动 Desktop。 |

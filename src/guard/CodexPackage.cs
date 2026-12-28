@@ -39,6 +39,8 @@ $app=@((Get-AppxPackageManifest -Package $p[0]).Package.Applications.Application
 if ($app.Count -ne 1 -or $app[0].Executable -notmatch '\Aapp[\\/](ChatGPT|Codex)\.exe\z') {exit 21}
 $extra+=[IO.Path]::Combine($p[0].InstallLocation,$app[0].Executable.Replace('/','\'))
 $extra+=[IO.Path]::Combine($p[0].InstallLocation,'app\resources\codex.exe')
+$launcher=[IO.Path]::Combine($p[0].InstallLocation,'app\Codex.exe')
+if ($extra -notcontains $launcher -and [IO.File]::Exists($launcher)) { $extra+=$launcher }
 ";
         const string FindCode = @"
 Import-Module -Name ([IO.Path]::Combine($PSHOME,'Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1')) -ErrorAction Stop
@@ -83,6 +85,9 @@ if (!$found) {exit 22}
                 }
                 catch (Exception) { return false; }
                 start = 2;
+                if (paths.Length > 2 && !paths[0].Equals(paths[2], StringComparison.OrdinalIgnoreCase) &&
+                    paths[2].Equals(Path.Combine(Path.GetDirectoryName(paths[0]), "Codex.exe"), StringComparison.OrdinalIgnoreCase))
+                    start++;
             }
             return paths.Skip(start).All(p => Regex.IsMatch(p, @"\A" + Regex.Escape(Code) +
                 @"\\[0-9]+(?:\.[0-9]+){2,3}\\[0-9a-f]{12}\\claude\.exe\z", Options));

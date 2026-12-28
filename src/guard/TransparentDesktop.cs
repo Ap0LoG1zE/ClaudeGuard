@@ -87,14 +87,16 @@ namespace ClaudeGuard
                     else if (args[i] == "--out" && output == null) output = args[i+1];
                     else return 2;
                 }
-                if (!new[] {"validate","prepare","check","start"}.Contains(action)) return 2;
+                if (!new[] {"validate","prepare","check","start","audit-locks","install-locks"}.Contains(action)) return 2;
                 var cfg = TransparentConfig.Parse(Read(config ?? Path.Combine(Root,"settings.json")));
                 message = "离线配置校验通过。未检查安装、服务、网络或出口。";
                 if (action != "validate")
                 {
                     if (Admin()) throw new InvalidDataException("请用普通用户运行。");
                     CodexPackage.Discover(cfg);
-                    if (action == "prepare")
+                    if (action == "audit-locks" || action == "install-locks")
+                        message = DesktopUpdate.CheckLocks(cfg, action == "install-locks");
+                    else if (action == "prepare")
                     {
                         Prepare(cfg);
                         message = "已生成 app-config.json，未修改服务。";

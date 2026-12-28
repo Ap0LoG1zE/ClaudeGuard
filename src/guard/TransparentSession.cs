@@ -192,7 +192,8 @@ $s.ProcessId
                     job.Capture(cfg.Desktop);
                     for (int i = 0; i < cfg.ExtraPaths.Length; i++)
                     {
-                        var owner = cfg.ProtectCodex && i < 2 ? codex : job;
+                        var owner = cfg.ProtectCodex && (i < 2 ||
+                            Path.GetFileName(cfg.ExtraPaths[i]).Equals("Codex.exe", StringComparison.OrdinalIgnoreCase)) ? codex : job;
                         owner.Capture(cfg.ExtraPaths[i]);
                     }
                     if (codex != null)

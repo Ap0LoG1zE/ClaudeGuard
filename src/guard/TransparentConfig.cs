@@ -127,7 +127,7 @@ namespace ClaudeGuard
             Dictionary<string, object> dns = new Dictionary<string, object>();
             dns["enable"] = false;
             object[] proxies = new object[] { proxy };
-            object[] rules = new object[] { "MATCH," + ProxyName };
+            string[] rules = ProtectedDestinations.Routes(ProxyName);
 
             Dictionary<string, object> config = new Dictionary<string, object>();
             bool codex = Enabled(root, "protectCodex");

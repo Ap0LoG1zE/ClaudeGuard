@@ -36,6 +36,7 @@ try {
         $cfg = $parse.Invoke($null,@([string]($raw | ConvertTo-Json -Depth 8)))
         $paths = @()
         if ($raw.protectCodex) { $paths += "$codex\ChatGPT.exe","$codex\resources\codex.exe" }
+        if ($mask -eq 3) { $paths += "$codex\Codex.exe" }
         if ($raw.protectClaudeCode) { $paths += $code }
         if ($mask) { Assert-Rejected { $rules.Invoke($null,@($cfg)) } }
         $cfgType.GetField('ExtraPaths',$instance).SetValue($cfg,[string[]]$paths)

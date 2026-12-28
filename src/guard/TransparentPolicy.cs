@@ -15,16 +15,23 @@ $rules=@(Get-NetFirewallRule -PolicyStore ActiveStore -Enabled True -Direction O
     Where-Object { $_.DisplayName -match '^ClaudeGuard-(Lock|Block)-' })
 foreach ($rule in $rules) {
     if ($rule.DisplayName -like 'ClaudeGuard-Block-*') {exit 6}
+    if ($rule.PolicyStoreSource -ne 'PersistentStore' -or $rule.PolicyStoreSourceType -ne 'Local') {continue}
     if ($rule.Profile -ne 'Any' -or $rule.PrimaryStatus -ne 'OK') {continue}
+    # A destination list or another narrowed rule cannot substitute for an application lock.
+    if ($rule.RemoteDynamicKeywordAddresses -or $rule.PolicyAppId -or $rule.Platform) {continue}
     $app=$rule | Get-NetFirewallApplicationFilter
     $addr=$rule | Get-NetFirewallAddressFilter
     $port=$rule | Get-NetFirewallPortFilter
     if (!$app.Program -or $app.Program -eq 'Any' -or $app.Package) {continue}
+    if ($port.DynamicTarget -and $port.DynamicTarget -ne 'Any') {continue}
     if ($addr.LocalAddress -ne 'Any' -or $addr.RemoteAddress -ne 'Any' -or
         $port.Protocol -ne 'Any' -or $port.LocalPort -ne 'Any' -or $port.RemotePort -ne 'Any') {continue}
     if (($rule|Get-NetFirewallServiceFilter).Service -ne 'Any' -or
         ($rule|Get-NetFirewallInterfaceFilter).InterfaceAlias -ne 'Any' -or
         ($rule|Get-NetFirewallInterfaceTypeFilter).InterfaceType -ne 'Any') {continue}
+    $security=$rule|Get-NetFirewallSecurityFilter
+    if (!$security -or $security.LocalUser -ne 'Any' -or $security.RemoteUser -ne 'Any' -or
+        $security.RemoteMachine -ne 'Any') {continue}
     [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($app.Program))
 }";
 

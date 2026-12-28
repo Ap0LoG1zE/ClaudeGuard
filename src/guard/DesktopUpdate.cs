@@ -86,28 +86,37 @@ if (![IO.File]::Exists($registered)) {exit 12}
 
         // Only the service policy is read as administrator. Never pass credentials,
         // user-writable script paths or an executable selected by settings to UAC.
-        const string Apply = @"
+        const string CheckService = @"
 $service=Get-CimInstance Win32_Service -Filter ""Name='ProxiFyreService'""
 $dir=[IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'),'ProxiFyre')
 if ($service.PathName.Trim('""') -ne [IO.Path]::Combine($dir,'ProxiFyre.exe')) {exit 14}
 $file=[IO.Path]::Combine($dir,'app-config.json')
 if ((Get-Item -LiteralPath $file).Attributes -band [IO.FileAttributes]::ReparsePoint) {exit 15}
 if ((Get-FileHash -LiteralPath $file).Hash -ne $expected) {exit 16}
+";
+        // Independent of the proxy and of process polling. Keep existing locks
+        // throughout an upgrade and never remove someone else's firewall rule.
+        const string InstallLocks = @"
 $targets=[IO.Directory]::GetFiles([IO.Path]::GetDirectoryName($registered),'*.exe','AllDirectories')
 if ($targets -notcontains $registered) {exit 17}
 $targets=@($targets)+@($extra)
+function Read-GuardLocks {
+    & {
+" + TransparentPolicy.Query + @"
+    } | ForEach-Object { [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($_)) }
+}
+$covered=@(Read-GuardLocks)
 $sha=[Security.Cryptography.SHA1]::Create()
 foreach ($target in $targets) {
+    if ($covered -contains $target) {continue}
     $key=[Text.Encoding]::UTF8.GetBytes('direct-lock:'+$target.ToLowerInvariant())
     $name='ClaudeGuard-Lock-'+[BitConverter]::ToString($sha.ComputeHash($key),0,5).Replace('-','')
-    if (!(Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue)) {
-        New-NetFirewallRule -DisplayName $name -Program $target -Direction Outbound -Profile Any -Action Block -Enabled True | Out-Null
-    }
+    New-NetFirewallRule -PolicyStore PersistentStore -DisplayName $name -Program $target -Direction Outbound -Profile Any -Protocol Any -RemoteAddress Any -Action Block -Enabled True | Out-Null
 }
-$covered=@(& {
-" + TransparentPolicy.Query + @"
-} | ForEach-Object { [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($_)) })
+$covered=@(Read-GuardLocks)
 foreach ($target in $targets) {if ($covered -notcontains $target) {exit 18}}
+";
+        const string SwapPolicy = @"
 if ((Get-FileHash -LiteralPath $file).Hash -ne $expected) {exit 16}
 $backup=$file+'.'+[Guid]::NewGuid().ToString('N')
 $tmp=$backup+'.tmp'
@@ -136,7 +145,7 @@ exit 0
             using (var sha = SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(original)).Replace("-", "");
             string policy = Convert.ToBase64String(TransparentDesktop.Utf8.GetBytes(TransparentDesktop.Rules(cfg)));
             return CheckRegistration(cfg.Desktop) + CodexPackage.Check(cfg) + "$expected='" + hash + "'\r\n$replacement=[Convert]::FromBase64String('" +
-                policy + "')\r\n" + Apply;
+                policy + "')\r\n" + CheckService + InstallLocks + SwapPolicy;
         }
 
         void Synchronize(TransparentConfig next, byte[] original)
@@ -145,7 +154,38 @@ exit 0
             if (attempted == identity)
                 throw new InvalidDataException("更新未授权或同步失败，请检查运行日志并重启 Guard。");
             attempted = identity;
-            string command = Options + Encode(Script(next, original));
+            Elevate(Script(next, original));
+        }
+
+        internal static string LockScript(TransparentConfig cfg)
+        {
+            if (!IsManaged(cfg.Desktop)) throw new InvalidDataException("仅支持已注册的 Claude Desktop。");
+            return CheckRegistration(cfg.Desktop) + CodexPackage.Check(cfg) + InstallLocks + "exit 0";
+        }
+
+        static void VerifyLocks(TransparentConfig cfg)
+        {
+            string covered = TransparentSession.Execute(Shell, Options + Encode(CheckRegistration(cfg.Desktop) +
+                CodexPackage.Check(cfg) + "$ErrorActionPreference='Stop'\r\n" + TransparentPolicy.Query), 30000, "");
+            TransparentPolicy.VerifyAll(cfg, Array.ConvertAll(
+                covered.Split(new[] {'\r','\n'}, StringSplitOptions.RemoveEmptyEntries),
+                line => Encoding.Unicode.GetString(Convert.FromBase64String(line))));
+        }
+
+        internal static string CheckLocks(TransparentConfig cfg, bool install)
+        {
+            if (!IsManaged(cfg.Desktop) || !String.Equals(cfg.Desktop, Registered(), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("请先同步 Claude Desktop 的安装路径。");
+            if (install) Elevate(LockScript(cfg));
+            VerifyLocks(cfg);
+            return "已核实常驻出站封锁。Claude Desktop 已覆盖，Codex " +
+                (cfg.ProtectCodex ? "已覆盖" : "未选择") + "，Claude Code " +
+                (cfg.ProtectClaudeCode ? "已覆盖" : "未选择") + "。未启动代理或目标程序。";
+        }
+
+        static void Elevate(string script)
+        {
+            string command = Options + Encode(script);
             if (command.Length > 31000) throw new InvalidDataException("附加程序版本过多，未修改系统。");
             var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, Shell),
                 command) {
@@ -228,11 +268,7 @@ exit 0
             token.ThrowIfCancellationRequested();
             if (!TransparentDesktop.Equal(StrictJson.Parse(TransparentDesktop.Read(policy)), desired))
                 throw new InvalidDataException("新版代理规则复核失败。");
-            string covered = TransparentSession.Execute(Shell, Options + Encode(CheckRegistration(registered) + CodexPackage.Check(next) +
-                "$ErrorActionPreference='Stop'\r\n" + TransparentPolicy.Query), 25000, "");
-            TransparentPolicy.VerifyAll(next, Array.ConvertAll(
-                covered.Split(new[] {'\r','\n'}, StringSplitOptions.RemoveEmptyEntries),
-                line => Encoding.Unicode.GetString(Convert.FromBase64String(line))));
+            VerifyLocks(next);
             token.ThrowIfCancellationRequested();
             Save(Path.Combine(TransparentDesktop.Root,"app-config.json"), rules, null);
             if (changed) Save(settings, rewritten, source);
