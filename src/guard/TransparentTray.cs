@@ -113,9 +113,10 @@ namespace ClaudeGuard
                     {
                         TransparentConfig cfg = LoadSettings();
                         if (TransparentDesktop.Admin()) throw new InvalidDataException("请以普通用户身份运行 ClaudeGuard。");
-                        bool protectCodex = cfg.ProtectCodex;
-                        PostUi(delegate { CodexStatus(protectCodex ? "检查中…" : "未启用"); });
+                        PostUi(delegate { CodexStatus("检查中…"); });
                         cfg = updates.Refresh(cfg, token, progress);
+                        if (!cfg.ProtectCodex)
+                            PostUi(delegate { CodexStatus(cfg.AutoCodex ? "未安装" : "未启用"); });
                         EnsureService(cfg, token).GetAwaiter().GetResult();
                         token.ThrowIfCancellationRequested();
                         TransparentSession.Run(cfg, false, token, progress, TakeLaunchRequest,

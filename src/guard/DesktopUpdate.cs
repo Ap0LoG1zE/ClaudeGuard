@@ -154,7 +154,7 @@ exit 0
             if (attempted == identity)
                 throw new InvalidDataException("更新未授权或同步失败，请检查运行日志并重启 Guard。");
             attempted = identity;
-            Elevate(Script(next, original));
+            Elevate(original == null ? LockScript(next) : Script(next, original));
         }
 
         internal static string LockScript(TransparentConfig cfg)
@@ -163,21 +163,40 @@ exit 0
             return CheckRegistration(cfg.Desktop) + CodexPackage.Check(cfg) + InstallLocks + "exit 0";
         }
 
-        static void VerifyLocks(TransparentConfig cfg)
+        static string[] ReadLocks(TransparentConfig cfg)
         {
             string covered = TransparentSession.Execute(Shell, Options + Encode(CheckRegistration(cfg.Desktop) +
                 CodexPackage.Check(cfg) + "$ErrorActionPreference='Stop'\r\n" + TransparentPolicy.Query), 30000, "");
-            TransparentPolicy.VerifyAll(cfg, Array.ConvertAll(
-                covered.Split(new[] {'\r','\n'}, StringSplitOptions.RemoveEmptyEntries),
-                line => Encoding.Unicode.GetString(Convert.FromBase64String(line))));
+            return Array.ConvertAll(covered.Split(new[] {'\r','\n'}, StringSplitOptions.RemoveEmptyEntries),
+                line => Encoding.Unicode.GetString(Convert.FromBase64String(line)));
+        }
+
+        static void VerifyLocks(TransparentConfig cfg)
+        {
+            TransparentPolicy.VerifyAll(cfg, ReadLocks(cfg));
+        }
+
+        // Failure to query Windows is not evidence that a rule is missing.
+        // Only a successful inventory can trigger a repair.
+        internal static bool RepairLocks(TransparentConfig cfg, Func<string[]> read, Action install)
+        {
+            var existing = read();
+            try { TransparentPolicy.VerifyAll(cfg, existing); }
+            catch (InvalidDataException)
+            {
+                install();
+                TransparentPolicy.VerifyAll(cfg, read());
+                return true;
+            }
+            return false;
         }
 
         internal static string CheckLocks(TransparentConfig cfg, bool install)
         {
             if (!IsManaged(cfg.Desktop) || !String.Equals(cfg.Desktop, Registered(), StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("请先同步 Claude Desktop 的安装路径。");
-            if (install) Elevate(LockScript(cfg));
-            VerifyLocks(cfg);
+            if (install) RepairLocks(cfg, () => ReadLocks(cfg), () => Elevate(LockScript(cfg)));
+            else VerifyLocks(cfg);
             return "已核实常驻出站封锁。Claude Desktop 已覆盖，Codex " +
                 (cfg.ProtectCodex ? "已覆盖" : "未选择") + "，Claude Code " +
                 (cfg.ProtectClaudeCode ? "已覆盖" : "未选择") + "。未启动代理或目标程序。";
@@ -227,11 +246,26 @@ exit 0
             {
                 var root = (Dictionary<string, object>)policy;
                 var proxy = (Dictionary<string, object>)((object[])root["proxies"])[0];
-                string[] paths = ((object[])proxy["appNames"]).Cast<string>().Skip(1).ToArray();
+                var apps = (object[])proxy["appNames"];
+                string desktop = (string)apps[0];
+                if (!String.Equals(desktop, current.Desktop, StringComparison.OrdinalIgnoreCase) &&
+                    !IsUpgrade(desktop, current.Desktop)) return false;
+                string[] paths = apps.Cast<string>().Skip(1).ToArray();
                 return CodexPackage.ValidPaths(paths) &&
-                    TransparentDesktop.Equal(policy, StrictJson.Parse(TransparentDesktop.RulesFor(current, paths)));
+                    TransparentDesktop.Equal(policy, StrictJson.Parse(TransparentDesktop.RulesFor(current, paths, desktop)));
             }
             catch (Exception) { return false; }
+        }
+
+        void EnsureLocks(TransparentConfig next, CancellationToken token, IProgress<string> progress)
+        {
+            bool repaired = RepairLocks(next, () => ReadLocks(next), delegate {
+                token.ThrowIfCancellationRequested();
+                progress.Report("正在补齐 Windows 防火墙规则…");
+                Synchronize(next, null);
+            });
+            if (repaired) GuardLog.Write("Missing persistent locks restored and verified.");
+            attempted = null;
         }
 
         internal TransparentConfig Refresh(TransparentConfig current, CancellationToken token, IProgress<string> progress)
@@ -250,25 +284,44 @@ exit 0
             var next = TransparentConfig.Parse(rewritten);
             CodexPackage.Discover(next);
             string policy = Path.Combine(Programs, "ProxiFyre", "app-config.json");
-            var original = File.ReadAllBytes(policy);
-            object actual = StrictJson.Parse(TransparentDesktop.Utf8.GetString(original).TrimStart('\uFEFF'));
+            token.ThrowIfCancellationRequested();
+            progress.Report("正在核对 Windows 常驻防火墙规则…");
+            byte[] original;
+            object actual;
+            try
+            {
+                original = File.ReadAllBytes(policy);
+                actual = StrictJson.Parse(TransparentDesktop.Utf8.GetString(original).TrimStart('\uFEFF'));
+            }
+            catch (Exception e)
+            {
+                if (!(e is IOException || e is InvalidDataException || e is UnauthorizedAccessException ||
+                    e is DecoderFallbackException)) throw;
+                EnsureLocks(next, token, progress);
+                throw new InvalidDataException("已核对常驻封锁，无法读取专用代理规则。");
+            }
             string rules = TransparentDesktop.Rules(next);
             object desired = StrictJson.Parse(rules);
-            token.ThrowIfCancellationRequested();
-            if (!changed && TransparentDesktop.Equal(actual, desired)) return next;
-            progress.Report("正在同步应用防护规则…");
-            GuardLog.Write("Synchronizing app policy, extra targets: " + next.ExtraPaths.Length);
             // Resume a completed system migration if Guard was interrupted before local commit.
             if (!TransparentDesktop.Equal(actual, desired))
             {
-                if (!Owned(current, actual))
+                if (!Owned(next, actual))
+                {
+                    EnsureLocks(next, token, progress);
                     throw new InvalidDataException("专用代理规则与原配置不一致，已停止自动迁移。");
+                }
+                progress.Report("正在同步应用路径和防护规则…");
                 Synchronize(next, original);
+                VerifyLocks(next);
+            }
+            else
+            {
+                EnsureLocks(next, token, progress);
+                if (!changed && TransparentDesktop.Read(settings) == source) return next;
             }
             token.ThrowIfCancellationRequested();
             if (!TransparentDesktop.Equal(StrictJson.Parse(TransparentDesktop.Read(policy)), desired))
                 throw new InvalidDataException("新版代理规则复核失败。");
-            VerifyLocks(next);
             token.ThrowIfCancellationRequested();
             Save(Path.Combine(TransparentDesktop.Root,"app-config.json"), rules, null);
             if (changed) Save(settings, rewritten, source);

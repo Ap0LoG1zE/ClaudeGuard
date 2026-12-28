@@ -54,6 +54,8 @@ namespace ClaudeGuard
 
         internal bool ProtectCodex { get; private set; }
         internal bool ProtectClaudeCode { get; private set; }
+        internal bool AutoCodex { get; private set; }
+        internal bool AutoClaudeCode { get; private set; }
         internal bool HasExtras { get { return ProtectCodex || ProtectClaudeCode; } }
         internal string[] ExtraPaths = new string[0];
 
@@ -63,6 +65,19 @@ namespace ClaudeGuard
             if (!root.TryGetValue(key, out value)) return false;
             if (!(value is bool)) Fail("settings.json 字段 " + key + " 必须是布尔值");
             return (bool)value;
+        }
+
+        // Optional apps are selected only after checking actual installed paths.
+        internal void SelectInstalled(bool codex, bool code)
+        {
+            if (AutoCodex) ProtectCodex = codex;
+            if (AutoClaudeCode) ProtectClaudeCode = code;
+            var config = (Dictionary<string, object>)StrictJson.Parse(MihomoJson);
+            string listener = HasExtras ? "mixed-port" : "socks-port";
+            if (config.ContainsKey(listener)) return;
+            config.Remove(HasExtras ? "socks-port" : "mixed-port");
+            config[listener] = Port;
+            MihomoJson = new JavaScriptSerializer().Serialize(config);
         }
 
         private TransparentConfig()
@@ -144,6 +159,9 @@ namespace ClaudeGuard
             config["rules"] = rules;
 
             TransparentConfig result = new TransparentConfig();
+            bool managed = DesktopUpdate.IsManaged(desktop);
+            result.AutoCodex = managed && !root.ContainsKey("protectCodex");
+            result.AutoClaudeCode = managed && !root.ContainsKey("protectClaudeCode");
             result.ProtectCodex = codex;
             result.ProtectClaudeCode = code;
             result.Desktop = desktop;

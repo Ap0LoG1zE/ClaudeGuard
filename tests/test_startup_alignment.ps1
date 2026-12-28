@@ -1,0 +1,68 @@
+# No UAC, firewall cmdlets, installed packages or network required.
+$ErrorActionPreference='Stop'
+$root=Split-Path -Parent $PSScriptRoot
+$asm=[Reflection.Assembly]::LoadFrom((Join-Path $root 'bin\ClaudeGuard.exe'))
+$static=[Reflection.BindingFlags]'NonPublic,Static'
+$inst=[Reflection.BindingFlags]'NonPublic,Instance'
+$config=$asm.GetType('ClaudeGuard.TransparentConfig')
+$update=$asm.GetType('ClaudeGuard.DesktopUpdate')
+$apply=$asm.GetType('ClaudeGuard.CodexPackage').GetMethod('ApplyInventory',$static)
+$parse=$config.GetMethod('Parse',$static)
+$rules=$asm.GetType('ClaudeGuard.TransparentDesktop').GetMethod('Rules',$static)
+$strict=$asm.GetType('ClaudeGuard.StrictJson').GetMethod('Parse',$static)
+$repair=$update.GetMethod('RepairLocks',$static)
+$base=[Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)
+$local=[Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+$raw=Get-Content (Join-Path $root 'docs\transparent.example.json') -Raw|ConvertFrom-Json
+$raw.desktop="$base\WindowsApps\Claude_20.3155.2.0_x64__pzs8sxrjxfjjc\app\Claude.exe"
+$raw.expectedExitIP='1.1.1.1'
+$raw.node.server='8.8.8.8'
+$codex="$base\WindowsApps\OpenAI.Codex_26.1218.6710.0_x64__2p2nqsd0c76g0\app"
+$code="$local\Claude-Data\claude_pzs8sxrjxfjjc\claude-code\2.1.358\30b9c0b19dc4\claude.exe"
+$extra=[string[]]@("$codex\ChatGPT.exe","$codex\resources\codex.exe","$codex\Codex.exe",$code)
+function New-SampleConfig { $parse.Invoke($null,@([string]($raw|ConvertTo-Json -Depth 8))) }
+foreach($mask in 0,1,2,3) {
+    $cfg=New-SampleConfig
+    $paths=@()
+    if($mask -band 1){$paths+=$extra[0..2]}
+    if($mask -band 2){$paths+=$code}
+    $apply.Invoke($null,@($cfg,[string[]]$paths))
+    if($config.GetProperty('ProtectCodex',$inst).GetValue($cfg,$null) -ne [bool]($mask -band 1)){throw 'Codex detection failed'}
+    if($config.GetProperty('ProtectClaudeCode',$inst).GetValue($cfg,$null) -ne [bool]($mask -band 2)){throw 'Code detection failed'}
+    $mihomo=$config.GetProperty('MihomoJson',$inst).GetValue($cfg,$null)|ConvertFrom-Json
+    if([bool]$mihomo.'mixed-port' -ne [bool]$mask){throw 'Listener mismatch'}
+}
+$json=$rules.Invoke($null,@($cfg))
+function Test-OwnedPolicy([string]$text) {
+    $policy=$strict.Invoke($null,@($text))
+    $update.GetMethod('Owned',$static).Invoke($null,@($cfg,$policy))
+}
+if(!(Test-OwnedPolicy $json.Replace('20.3155.2.0','20.3155.1.0').Replace('26.1218.6710.0','26.1218.6700.0'))){throw 'Older policy rejected'}
+if(Test-OwnedPolicy $json.Replace('20.3155.2.0','20.3155.3.0')){throw 'Downgrade allowed'}
+if(Test-OwnedPolicy $json.Replace('ChatGPT.exe','Other.exe')){throw 'Foreign policy allowed'}
+if(Test-OwnedPolicy $json.Replace('127.0.0.1','127.0.0.2')){throw 'Endpoint mismatch allowed'}
+$raw|Add-Member -NotePropertyName protectCodex -NotePropertyValue $false
+$raw|Add-Member -NotePropertyName protectClaudeCode -NotePropertyValue $false
+$cfg=New-SampleConfig
+$apply.Invoke($null,@($cfg,[string[]]@()))
+if($config.GetProperty('HasExtras',$inst).GetValue($cfg,$null)){throw 'Opt-out ignored'}
+
+$dir=[IO.Directory]::CreateDirectory([IO.Path]::Combine([IO.Path]::GetTempPath(),[guid]::NewGuid().ToString('N'))).FullName
+$raw.desktop="$dir\Claude.exe"
+try {
+    [IO.File]::WriteAllText($raw.desktop,'')
+    $cfg=New-SampleConfig
+    $script:locks=[string[]]@("$dir\old\Claude.exe")
+    $script:writes=0
+    $read=[Func[string[]]]{return ,$script:locks}
+    $install=[Action]{$script:writes++;$script:locks+=[string]$raw.desktop}
+    if(!$repair.Invoke($null,@($cfg,$read,$install))){throw 'New installation not repaired'}
+    if($repair.Invoke($null,@($cfg,$read,$install)) -or $script:writes -ne 1){throw 'Unnecessary UAC request'}
+    $script:locks=[string[]]@()
+    try {$repair.Invoke($null,@($cfg,$read,[Action]{}));throw 'Partial install accepted'}
+    catch {if($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]){throw}}
+    try {$repair.Invoke($null,@($cfg,[Func[string[]]]{throw 'read failed'},$install));throw 'Read failure ignored'}
+    catch {if($_.Exception.GetBaseException().Message -notlike '*read failed*'){throw}}
+    if($script:writes -ne 1){throw 'Read failure triggered writes'}
+} finally {[IO.File]::Delete($raw.desktop);[IO.Directory]::Delete($dir)}
+Write-Host 'Startup defaults, explicit opt-out, version alignment, missing lock repair and safe failure passed'

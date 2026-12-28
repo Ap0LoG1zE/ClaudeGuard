@@ -32,12 +32,12 @@ namespace ClaudeGuard
             return RulesFor(cfg, cfg.ExtraPaths);
         }
 
-        internal static string RulesFor(TransparentConfig cfg, string[] paths)
+        internal static string RulesFor(TransparentConfig cfg, string[] paths, string desktop = null)
         {
             return new JavaScriptSerializer().Serialize(new {
                 logLevel = "Warning", bypassLan = false, excludes = new string[0],
                 proxies = new[] { new {
-                    appNames = new[] {cfg.Desktop}.Concat(paths).ToArray(), includeChildren = true,
+                    appNames = new[] {desktop ?? cfg.Desktop}.Concat(paths).ToArray(), includeChildren = true,
                     socks5ProxyEndpoint = "127.0.0.1:" + cfg.Port, socks5Transport = "TCP",
                     supportedProtocols = new[] {"TCP", "UDP"},
                     supportedAddressFamilies = new[] {"IPv4", "IPv6"}

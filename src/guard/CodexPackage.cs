@@ -30,7 +30,9 @@ namespace ClaudeGuard
         // Only accept inventory from the current user's registered package and
         // Anthropic-signed native Claude Code builds. Never scan PATH for names.
         const string FindCodex = @"
-$p=@(Get-AppxPackage -Name OpenAI.Codex -PackageTypeFilter Main | Where-Object {
+$installed=@(Get-AppxPackage -Name OpenAI.Codex -PackageTypeFilter Main)
+if ($installed.Count -or !$autoCodex) {
+$p=@($installed | Where-Object {
     $_.PackageFamilyName -eq 'OpenAI.Codex_2p2nqsd0c76g0' -and !$_.IsDevelopmentMode -and
     $_.Status -eq 'Ok' -and $_.Architecture -eq 'X64' -and $_.Publisher -eq 'CN=50BDFD77-8903-4850-9FFE-6E8522F64D5B'
 })
@@ -41,6 +43,7 @@ $extra+=[IO.Path]::Combine($p[0].InstallLocation,$app[0].Executable.Replace('/',
 $extra+=[IO.Path]::Combine($p[0].InstallLocation,'app\resources\codex.exe')
 $launcher=[IO.Path]::Combine($p[0].InstallLocation,'app\Codex.exe')
 if ($extra -notcontains $launcher -and [IO.File]::Exists($launcher)) { $extra+=$launcher }
+}
 ";
         const string FindCode = @"
 Import-Module -Name ([IO.Path]::Combine($PSHOME,'Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1')) -ErrorAction Stop
@@ -61,13 +64,15 @@ foreach ($build in $builds) {
         $found++
     }
 }
-if (!$found) {exit 22}
+if (!$found -and (!$autoCode -or $builds.Count)) {exit 22}
 ";
 
         static string Inventory(TransparentConfig cfg)
         {
             return "$ErrorActionPreference='Stop'\n$ProgressPreference='SilentlyContinue'\n$extra=@()\n" +
-                (cfg.ProtectCodex ? FindCodex : "") + (cfg.ProtectClaudeCode ? FindCode : "") +
+                "$autoCodex=$" + cfg.AutoCodex + "\n$autoCode=$" + cfg.AutoClaudeCode + "\n" +
+                (cfg.ProtectCodex || cfg.AutoCodex ? FindCodex : "") +
+                (cfg.ProtectClaudeCode || cfg.AutoClaudeCode ? FindCode : "") +
                 "foreach ($item in $extra) {if (![IO.File]::Exists($item)) {exit 23}}\n";
         }
 
@@ -95,14 +100,23 @@ if (!$found) {exit 22}
 
         internal static void Discover(TransparentConfig cfg)
         {
-            if (!cfg.HasExtras) return;
+            if (!cfg.HasExtras && !cfg.AutoCodex && !cfg.AutoClaudeCode) return;
             if (!DesktopUpdate.IsManaged(cfg.Desktop)) throw new InvalidDataException("附加防护需要已注册的 Claude Desktop。");
             string script = Inventory(cfg) + "[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(($extra -join '|')))";
             string result = TransparentSession.Execute(@"WindowsPowerShell\v1.0\powershell.exe",
                 "-NoProfile -NonInteractive -EncodedCommand " + Encode(script), 30000, "");
-            string[] paths = Encoding.Unicode.GetString(Convert.FromBase64String(result)).Split('|');
-            if (!ValidPaths(paths) || paths.Length < (cfg.ProtectCodex ? 2 : 0) + (cfg.ProtectClaudeCode ? 1 : 0) ||
-                cfg.ProtectCodex != paths[0].StartsWith(Apps + "\\", StringComparison.OrdinalIgnoreCase))
+            string[] paths = result.Length == 0 ? new string[0] :
+                Encoding.Unicode.GetString(Convert.FromBase64String(result)).Split('|');
+            ApplyInventory(cfg, paths);
+        }
+
+        internal static void ApplyInventory(TransparentConfig cfg, string[] paths)
+        {
+            if (!ValidPaths(paths)) throw new InvalidDataException("附加防护路径无效。");
+            bool codex = paths.Any(p => p.StartsWith(Apps + "\\", StringComparison.OrdinalIgnoreCase));
+            bool code = paths.Any(p => p.StartsWith(Code + "\\", StringComparison.OrdinalIgnoreCase));
+            cfg.SelectInstalled(codex, code);
+            if (cfg.ProtectCodex != codex || cfg.ProtectClaudeCode != code)
                 throw new InvalidDataException("附加防护路径无效。");
             cfg.ExtraPaths = paths;
         }
@@ -111,8 +125,8 @@ if (!$found) {exit 22}
 
         internal static string Check(TransparentConfig cfg)
         {
-            if (!cfg.HasExtras) return "$extra=@()\n";
-            if (cfg.ExtraPaths.Length == 0) throw new InvalidDataException("附加程序未完成识别。");
+            if (!cfg.HasExtras && !cfg.AutoCodex && !cfg.AutoClaudeCode) return "$extra=@()\n";
+            if (cfg.HasExtras && cfg.ExtraPaths.Length == 0) throw new InvalidDataException("附加程序未完成识别。");
             return Inventory(cfg) + "if (($extra -join '|') -ne [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('" +
                 Encode(String.Join("|",cfg.ExtraPaths)) + "'))) {exit 23}\n";
         }
