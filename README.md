@@ -1,22 +1,49 @@
 # ClaudeGuard
 
-> **Windows 实验功能**　[透明代理配置与测试](docs/WINDOWS_TRANSPARENT.md) · [配置示例](docs/transparent.example.json)
->
-> 双击 `bin\ClaudeGuard.exe`，后台防护会持续到退出托盘。环境与代理检查通过后，Windows 会通知你可以启动 Claude Desktop。托盘可直接启动 Claude，也可以用带本机代理参数的原版快捷方式手动打开。关闭 Claude 后代理继续运行。请在 `%LOCALAPPDATA%\ClaudeGuard\Transparent\settings.json` 中配置专用代理。下文的 `--tray` 和 `--start-stack` 属于旧版 TUN 模式。
+在 Windows 上为 Claude Desktop 配置专用代理和常驻出站封锁，支持 Codex、Claude Code 和上传前文件清理。[Ubuntu 版说明](ubuntu/README.md)
 
-> [Codex 和 Claude Code 可选防护](docs/WINDOWS_TRANSPARENT.md#可选的-codex-和-claude-code-防护) 在受支持的 Windows 安装上默认自动识别。首次启动新版前请保存工作、退出目标应用。Guard 会补齐常驻出站封锁，可能出现 Windows 管理员授权提示。
+**双击 Guard 只启动防护，不会自动打开 Claude 或 Codex。** 就绪通知出现后，你可以从托盘右键菜单选择要启动的应用，也可以只让 Guard 在后台运行。已运行的目标进程可能被接管。退出 Guard 或防护异常时，已接管的进程可能被终止，常驻防火墙规则会保留。首次切换版本前请保存工作并退出目标应用。
 
-> **便携安装** 在 EXE 旁放置空文件 `ClaudeGuard.portable`。此时代理配置改用同目录下的 `runtime\settings.json`，环境配置、日志和上传目录也位于 `runtime`。详见[便携目录说明](docs/WINDOWS_TRANSPARENT.md#便携目录)。
+[Windows 透明代理配置与测试](docs/WINDOWS_TRANSPARENT.md) · [Claude 干净环境配置技能](skills/claude-local-env/SKILL.md) · [发布包](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/latest) · [更新日志](CHANGELOG.md)
 
-> **Ubuntu 用户** 请查看 [Ubuntu 安装、专属节点与防护范围](ubuntu/README.md)。下文是 Windows 版说明。
+## Windows 快速开始
 
-**Windows 上的 Claude 出口守护 + 上传前文件清理工具。**
+当前 main 的默认方式是无参数托盘模式（实验功能）。发布包可能落后于 main，先核对版本。
 
-它盯着本机代理、TUN、系统代理、时区和出口 IP；环境不对时暂停受保护的 Edge / Node / Claude 进程，恢复后再放行。另带一个清理图片、文档和媒体元数据的小工具。
+1. 按 [安装说明](docs/WINDOWS_TRANSPARENT.md#1-前提与组成) 准备 Windows 10/11 x64、Claude Desktop、独立 Mihomo、专用 ProxiFyre 服务和 Windows Packet Filter 驱动。仅安装 Clash Verge 不足以运行这套模式。
+2. 按 [代理示例](docs/transparent.example.json) 配置应用和核心的绝对路径、网卡、端口及节点。用已核实的固定公网出口填写 `expectedExitIP`。示例保留地址无法通过校验。不要提交个人配置。
+3. 按 [环境示例](config.example.json) 核对时区、允许的出口地区、代理和 TUN 要求，检查系统时间、IPv6、Edge 语言及 WebRTC。
+4. 用普通用户双击 `bin\ClaudeGuard.exe`。Guard 核对应用版本和 Windows 防火墙，按需请求管理员授权，先补齐并复核新路径的封锁，再同步专用代理规则。等托盘报告就绪后再启动目标应用。
+5. 更新应用后再次检查。旧路径的封锁无法覆盖刚安装的新路径。若授权被拒绝或同步失败，查看托盘日志，修复后重启 Guard。
 
-[下载最新版](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/latest) · [更新日志](CHANGELOG.md) · [配置示例](config.example.json) · [故障排查](docs/TROUBLESHOOTING.md) · [环境配置 Skill](skills/claude-local-env/SKILL.md)
+| 配置 | 常规安装 | 便携安装 |
+| --- | --- | --- |
+| 专用代理 | `%LOCALAPPDATA%\ClaudeGuard\Transparent\settings.json` | `runtime\settings.json` |
+| 环境要求 | `%LOCALAPPDATA%\ClaudeGuard\config.json` | `runtime\config.json` |
 
-## 能做什么
+EXE 旁有空文件 `ClaudeGuard.portable` 时使用同目录下的 `runtime`。非便携模式下，仓库布局默认从仓库的 `runtime\config.json` 读取环境要求，也可用 `CLAUDEGUARD_RUNTIME` 指定环境配置目录。[便携安装说明](docs/WINDOWS_TRANSPARENT.md#便携目录)
+
+## Codex 和 Claude Code
+
+在受支持的 Claude 正式安装上，省略 `protectCodex` 或 `protectClaudeCode` 时，Guard 会自动保护检测到的对应程序。设为 `true` 要求检测和验证成功，`false` 跳过该目标。**这两个开关只控制防护范围。** 关闭开关不会删除已写入的封锁。
+
+托盘显示「已接管」表示程序已经在运行。直接从外部启动的进程也可能被接管，但无法事后补上启动参数和代理环境变量，建议从托盘启动。[详细范围与限制](docs/WINDOWS_TRANSPARENT.md#可选的-codex-和-claude-code-防护)
+
+## 验收防火墙
+
+首次配置和每次应用更新后，在仓库根目录用普通用户 Windows PowerShell 运行[只读审计](skills/claude-local-env/references/commands.md)。将路径指向实际使用的新版 EXE。
+
+```powershell
+.\skills\claude-local-env\scripts\audit-claude.ps1 -Exe .\bin\ClaudeGuard.exe
+```
+
+确认当前 Claude 目录全部 EXE 路径匹配，且 `audit-locks` 返回 0。Windows 防火墙按程序完整路径封锁远程直连，约 350 毫秒的进程轮询负责接管。规则不按域名全机封锁，也不能排除其他本机代理或外部进程代发。审计不会打开客户端，实际流量和断网保护需要另做[对照测试](docs/WINDOWS_TRANSPARENT.md)。
+
+## 旧版 TUN 模式
+
+以下旧版章节仅适用于显式传入 `--tray` 或 `--start-stack`，其管理员启动链、临时阻断和暂停逻辑与上面的默认托盘模式不同。
+
+### 能做什么
 
 - **出口守护**：每 1.5 秒检查本地代理端口、TUN、系统代理、系统时区和全局 IPv6；出口 IP 在后台每 30 秒核对一次。
 - **异常时暂停程序**：出口不合规、本地检查失败或验证超时时，添加临时防火墙规则并暂停 Edge、Node 和 Claude 相关进程；恢复后自动继续运行，不丢窗口状态。
@@ -25,7 +52,7 @@
 - **上传前清理**：托盘里可选文件或整个文件夹，只把清理后的副本放进 `cleaned`；支持图片、PDF、Office、音频和视频，并保留目录结构。
 - **本地一键启动链**：`--start-stack` 会找到 Clash Verge、等代理/TUN 就绪，再启动 Guard。环境正常后托盘会提示你可以打开 Claude。
 
-## 快速开始
+### 快速开始
 
 需要 Windows 10/11 和 .NET Framework 4.x。**自动启动链目前只适配 Clash Verge**，其他代理客户端用下面的“手动启动”。
 
@@ -51,7 +78,7 @@
 
 出问题先看 `runtime\logs\guard-YYYYMMDD.log` 和 `stack-YYYYMMDD.log`（托盘右键“打开运行日志”）；常见状态、reasons 和修复方法见 [故障排查](docs/TROUBLESHOOTING.md)。给 AI agent 的环境配置步骤见 [claude-local-env](skills/claude-local-env/SKILL.md)。
 
-## 配置
+### 配置
 
 编辑 `runtime\config.json`（没有就先把 `config.example.json` 复制过去）。最常改的几项：
 
@@ -84,7 +111,7 @@
 
 `--service` 是实验模式。`status.json` 的 `state`、`healthy`、`reasons`、`warnings`、`direct_lock` 可以看实时状态；`state=checking` 表示首次出口验证还没完成。
 
-## 防护边界
+### 防护边界
 
 - 这是**用户态看门狗**，不是内核级 kill switch。阻断已确认异常后每 250ms 巡检一次并暂停新启动的受保护进程，仍可能存在短暂时间窗。
 - 本地防火墙不拦 loopback，所以临时阻断会同时暂停受保护进程；常驻锁特意保留本地代理的 loopback 访问。

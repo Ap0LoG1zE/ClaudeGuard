@@ -1,63 +1,28 @@
 ---
 name: claude-local-env
-description: "按用户代理的实际出口地区配置 Windows 时区/语言、Edge、Clash 分流和 ClaudeGuard。给 AI agent 照着执行的配置步骤。"
-whenToUse: "用户要适配 Claude 环境、设置代理出口对应的时区/语言，或配置、排查 Clash 和 ClaudeGuard 时使用。"
-disable-model-invocation: true
+description: "配置和验收 Windows 上的 Claude 干净环境。用于安装或升级 ClaudeGuard、核对 Claude Desktop 专用代理和区域设置、排查联网异常、验证 Windows 防火墙常驻出站封锁。"
 ---
 
-# Claude 环境配置
+# Claude 干净环境配置
 
-先向用户确认：出口国家 `$egressCountry`、地区 `$egressRegion`、对应时区 `$expectedTz`、语言 `$expectedLocale`、Clash 地址和端口、TUN 网卡名、ClaudeGuard 的安装位置。配置值按现场读到的来。
+目标是让 Claude Desktop 经指定代理联网，代理不可用时阻止直连，并保留其他软件的网络设置。先读 [命令与验收方法](references/commands.md)。有仓库时同时核对 [Windows 透明代理说明](../../docs/WINDOWS_TRANSPARENT.md) 和实际安装版本。以下流程适用于无参数托盘模式。
 
-**地区统一**：出口 IP 所在国家/地区、Windows 时区、浏览器语言 / Intl locale、日期时间格式要指向同一个代理出口地区。`allowedCountries` / `allowedRegions`、`expectedTimeZoneId`、`$expectedLocale` 按现场出口填成一致（例：US/Oregon → `Pacific Standard Time` → `en-US`）；不要沿用主机旧值或示例值。Guard 是分开检查出口地区和时区的，不会从出口 IP 自动推导时区。时钟用 NTP 正常校时即可，一致性指时区和本地时间显示，不是把时钟拨到别的 UTC 时间。
+## 先确认现场
 
-## 1. 时区
+- 确认用户要求的是只读排查、配置还是实机测试。查实际运行的 EXE、快捷方式、便携标记、配置来源、已注册应用版本和活动会话。不要假定仓库构建、安装版和正在运行的版本相同。
+- 从现有配置读取目标地区、固定出口、语言和 Windows 时区，只询问缺项。凭据只在本机填写，不回显节点、订阅、令牌或完整配置。修改前备份受影响文件并保留权限。
+- 先做只读审计。首次启动 Guard 也可能写入防火墙、切换专用服务、接管或终止当前 agent 所在的 Codex 或 Claude Code。未获授权时不要执行这些操作、启动真实客户端或中断网络。需要切换时先安排保存工作和独立的验证终端。
 
-- 查 `Get-TimeZone`、`Get-Date -Format o`。把 `$expectedTz` 换成 Windows 时区 ID，管理员运行 `tzutil /s "<Windows 时区 ID>"`。
-- 若时区被自动设置改回，关闭 `tzautoupdate` 后重新设置。
-- 结果应满足 `Get-TimeZone` 为期望时区。
+## 配置与同步
 
-## 2. 语言、Intl 和 Edge
+1. 查当前用户 Claude 正式包、独立 Mihomo、专用 ProxiFyre 服务及驱动。服务被其他软件占用时停止迁移。Clash Verge 的代理或 TUN 不能证明专用代理已生效。
+2. 核对 settings.json 的应用与核心绝对路径、物理网卡、空闲回环端口、节点和已知固定公网出口。示例保留地址不可使用。对支持的正式安装，省略 protectCodex 和 protectClaudeCode 会自动选择检测到的目标，明确 false 会跳过该目标。不会联动启动客户端，关闭开关也不会删除旧锁。
+3. 核对 config.json 的地区允许列表、时区、TUN、系统代理和 IPv6 要求。检查系统校时、区域格式、Edge 实际配置文件的语言与 WebRTC。需要调整时先确认影响范围，保留原值。不要为通过检查而降低要求、全局禁用网络功能或设置全机代理变量。
+4. 执行 validate。获准后用普通用户无参数启动 Guard，按需通过 UAC。等待防护就绪，确认专用服务实际加载的应用路径和端口与当前版本一致。不要用旧版 --start-stack 或 --tray 代替。拒绝授权或同步失败时保留封锁，查日志，修复后重试。
 
-- Windows 用户语言/区域设为 `$expectedLocale`。
-- Edge 应用语言：`%LOCALAPPDATA%\Microsoft\Edge\User Data\Local State` 的 `intl.app_locale`。
-- 浏览器语言：设置 Edge 策略 `HKCU\Software\Policies\Microsoft\Edge\DefinePreferredLanguages` 为期望语言，`edge://policy` Reload 后重启 Edge。
-- WebRTC：`Default\Preferences` 中 `webrtc.ip_handling_policy=disable_non_proxied_udp`、`multiple_routes_enabled=false`、`nonproxied_udp_enabled=false`。
-- 改 Edge 前关闭 Edge 并备份 `Local State`/`Preferences`。
-- 浏览器实测 `navigator.languages`、`Intl.DateTimeFormat().resolvedOptions().locale/timeZone` 和 `Date.getTimezoneOffset()`。
+## 必做验收
 
-## 3. Clash：地址、端口和分流
-
-- 读 `%APPDATA%\io.github.clash-verge-rev.clash-verge-rev\clash-verge.yaml`：
-  - `mixed-port` 是代理端口；和 Windows 系统代理 `ProxyServer`、实际监听地址核对，得到 `$proxyHost:$proxyPort`。
-  - `tun` 段给出 TUN 状态和网卡名。
-- 保持 `mode: rule`；TUN 用 `tun.enable=true`。在持久 profile 中（不要只改生成的运行时文件）确认以下规则在宽泛 DIRECT 之前，出口组只包含 `$egressCountry/$egressRegion` 的节点：
-  - `DOMAIN-SUFFIX,claude.ai`、`claude.com`、`claudeusercontent.com`、`anthropic.com`
-  - `DOMAIN-KEYWORD,claude`、`DOMAIN-KEYWORD,anthropic`
-  - 组内无 DIRECT；如果 `MATCH` 走 `PROXY`，当前 PROXY 节点也要属于目标地区。
-- 保存后重启/重载 Clash。通过控制管道读 `/rules` 和 `/connections`，确认 `claude.ai`、`api.anthropic.com` 命中目标规则且 `chains` 是目标地区节点。
-
-## 4. ClaudeGuard 配置
-
-- 解压发布包；没有 `runtime\config.json` 时，从 `config.example.json` 复制一份，或直接运行 `bin\ClaudeGuard.exe --start-stack` 让它生成。exe 与配置路径以用户安装位置为准（可传 `--config <config.json>`）。
-- 在 `runtime\config.json` 只改这几项：
-  - `localProxyHost`、`localProxyPort` → 第 3 步得到的 Clash 地址和端口；
-  - `tunAdapterName` → 实际 TUN 网卡名；不需要 TUN 时 `requireTun=false`；
-  - 走 Windows 系统代理时设 `requireSystemProxy=true`；
-  - `allowedCountries=[$egressCountry]`、`allowedRegions=[$egressRegion]`；
-  - `expectedTimeZoneId` → 目标 Windows 时区 ID。不要自动改就设 `autoFixTimeZone=false`；
-  - 用清理器时设 `pythonExe`、`sanitizerScript`。
-- 保留默认：`blockOnUnverifiedEgress=true`、`failClosedOnStart=true`、`lockClaudeDirect=true`。不需要 Edge/Node 暂停时设 `blockEdge=false` / `blockNodeRuntime=false`。
-- 启动：
-  - Clash Verge 用户运行 `bin\ClaudeGuard.exe --start-stack`。它会以管理员权限运行整条启动链；等 Clash 就绪后启动 Guard。
-  - 其他代理客户端：管理员运行 `ClaudeGuard.exe --tray --config <config.json>`。
-- 只读检查：`ClaudeGuard.exe --check-once --out <可写目录>\check.json`，读 `state`、`healthy`、`reasons`、`warnings`、`direct_lock`。
-
-## 5. 验收
-
-- 时区、locale、Edge 实测值符合 `$expectedTz` / `$expectedLocale`。
-- TUN 实际出口和代理出口都落在 `$egressCountry/$egressRegion`。
-- Clash `/connections` 中 Claude/Anthropic 的 `rule` 与 `chains` 正确。
-- Guard：`state=protected`（允许 `protected_unverified`）、`healthy=true`、`blocked=false`、`admin=true`、`direct_lock=true`。首次验证前会短暂是 `state=checking`。
-- `Get-NetFirewallRule -DisplayName 'ClaudeGuard-*' | select Direction`：常驻 `ClaudeGuard-Lock-*` 应为 Outbound Block；存在临时规则时也必须是 Outbound。
-- 需要查细节：README、发布包里的说明和 `references/commands.md`。
+- **由执行本技能的 agent 亲自运行 audit-locks**。配置完成、修复或应用更新后都要复测。独立核对当前 Claude 安装目录全部 EXE 与 Windows 生效规则。记录版本、覆盖数、漏项、退出码及各目标结果。仅看到规则名称、托盘就绪或旧版本规则均不足以通过。无权限、路径不明确或缺少工具时报告未验证并停止启动目标。
+- 确认只开 Guard 不会拉起 Claude 或 Codex。查代理监听归属、出口、时区、时钟和浏览器检查结果。明确区分静态检查与浏览器实测。
+- 获准后用隔离测试进程做正常、代理不可用、恢复三组对照，检查 TCP、UDP 和无关程序。确认测试进程确实受同等规则约束。不得用结束全部 Mihomo、关闭系统防火墙或中断用户会话来制造故障。
+- 分别报告配置、防火墙、代理、故障对照和真实客户端的通过、失败或未测状态。说明变更、保留的规则和回滚方法。测试进程结果不能证明真实客户端的所有流量都受控。
