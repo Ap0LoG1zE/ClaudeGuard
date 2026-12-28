@@ -28,6 +28,9 @@ namespace ClaudeGuard
         Action<bool> codexAvailable;
         int servicePid;
         FirewallWatch firewallWatch;
+        StartupStamp stamp;
+        bool quickProxy;
+        internal bool QuickLocks { get; private set; }
 
         // A normal user can query SCM even when the LocalSystem process denies SYNCHRONIZE.
         [DllImport("advapi32.dll", CharSet=CharSet.Unicode)]
@@ -110,7 +113,15 @@ namespace ClaudeGuard
             var session = new TransparentSession(cfg);
             try
             {
-                session.Inspect(true);
+                var saved = StartupStamp.Load(StartupStamp.Location);
+                session.Inspect(true, saved != null);
+                if (saved != null)
+                {
+                    // A version/path change must go through rule synchronization before startup.
+                    if (saved[0] != session.stamp.Targets) return null;
+                    session.QuickLocks = true;
+                    session.quickProxy = saved[1] == session.stamp.Proxy;
+                }
                 string expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
                     "ProxiFyre", "app-config.json");
                 if (!String.Equals(session.policy, expected, StringComparison.OrdinalIgnoreCase)) return null;
@@ -121,7 +132,7 @@ namespace ClaudeGuard
             catch (AggregateException) { return null; }
         }
 
-        void Inspect(bool discover = false)
+        void Inspect(bool discover = false, bool skipFullAudit = false)
         {
             // Pass the user-supplied adapter name as data, never as PowerShell code.
             string script = DesktopUpdate.CheckRegistration(cfg.Desktop) + (discover ? "" : CodexPackage.Check(cfg)) + @"
@@ -132,7 +143,7 @@ $s=Get-CimInstance Win32_Service -Filter ""Name='ProxiFyreService'""
 if ($s.State -ne 'Running' -or !$s.ProcessId) {exit 4}
 $s.ProcessId
 [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($s.PathName))
-" + TransparentPolicy.Query;
+" + (skipFullAudit ? "" : TransparentPolicy.Query);
             Func<string> read = () => Execute(@"WindowsPowerShell\v1.0\powershell.exe",
                 "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script)),
                 25000, cfg.InterfaceName);
@@ -148,7 +159,8 @@ $s.ProcessId
             else id = read();
             var lines = id.Split(new[] {'\r', '\n'}, StringSplitOptions.RemoveEmptyEntries);
             if (lines.Length < 2) throw new InvalidDataException("无法核对服务和防火墙状态。");
-            TransparentPolicy.VerifyAll(cfg, lines.Skip(2).Select(line => Encoding.Unicode.GetString(Convert.FromBase64String(line))).ToArray());
+            stamp = StartupStamp.Current(cfg);
+            if (!skipFullAudit) TransparentPolicy.VerifyAll(cfg, lines.Skip(2).Select(line => Encoding.Unicode.GetString(Convert.FromBase64String(line))).ToArray());
             servicePid = Int32.Parse(lines[0]);
             if (!ServiceRunning()) throw new InvalidDataException("无法确认 ProxiFyre 服务状态。");
             string command = Encoding.Unicode.GetString(Convert.FromBase64String(lines[1])).Trim();
@@ -178,7 +190,7 @@ $s.ProcessId
                 throw new InvalidDataException("Mihomo B 或监听端口失效。");
         }
 
-        void ExitIP()
+        void ExitIP(bool checkRegion = true)
         {
             if (firewallWatch != null) firewallWatch.EnsureHealthy();
             string args = "-q --silent --fail --max-time 8 --proxy socks5h://127.0.0.1:" + cfg.Port + " ";
@@ -188,7 +200,7 @@ $s.ProcessId
             string observed = TransparentConfig.CheckExpectedExitIP(ip);
             if (observed != cfg.ExpectedExitIP) throw new InvalidDataException("实际出口与预期不一致。");
             if (firewallWatch != null) firewallWatch.EnsureHealthy();
-            TransparentEnvironment.VerifyRegion(observed, url => Execute("curl.exe",args + url,11000,null));
+            if (checkRegion) TransparentEnvironment.VerifyRegion(observed, url => Execute("curl.exe",args + url,11000,null));
             if (firewallWatch != null) firewallWatch.EnsureHealthy();
             TransparentEnvironment.CheckLocal(cfg.InterfaceName);
         }
@@ -197,7 +209,9 @@ $s.ProcessId
         {
             // A fresh snapshot must not replace the session's pinned service identity or policy.
             var current = new TransparentSession(cfg);
-            current.Inspect();
+            current.Inspect(false, true);
+            if (current.stamp.Targets != stamp.Targets)
+                throw new InvalidDataException("应用版本或文件已更改，正在重新核验防火墙。");
             if (current.servicePid != servicePid || current.modified != modified || current.policy != policy)
                 throw new InvalidDataException("服务或策略已变化。");
             ExitIP();
@@ -273,10 +287,13 @@ $s.ProcessId
             {
                 File.WriteAllText(file, cfg.MihomoJson, TransparentDesktop.Utf8);
                 string args = "-d \"" + dir + "\" -f \"" + file + "\"";
-                using (var test = new TransparentJob())
-                using (var p = test.Start(cfg.Core, args + " -t", dir))
-                    if (!p.WaitForExit(10000) || p.ExitCode != 0)
-                        throw new InvalidDataException("Mihomo B 配置检查失败。");
+                if (!quickProxy)
+                {
+                    using (var test = new TransparentJob())
+                    using (var p = test.Start(cfg.Core, args + " -t", dir))
+                        if (!p.WaitForExit(10000) || p.ExitCode != 0)
+                            throw new InvalidDataException("Mihomo B 配置检查失败。");
+                }
                 using (var job = new TransparentJob())
                 using (var engine = job.Start(cfg.Core, args, dir))
                 {
@@ -288,10 +305,17 @@ $s.ProcessId
                     Monitor(engine);
                     File.Delete(file);
                     Stage("正在核对出口、时钟、时区和浏览器环境…");
-                    ExitIP();
+                    ExitIP(!quickProxy);
                     Monitor(engine);
                     cancel.ThrowIfCancellationRequested();
-                    if (!checkOnly) Supervise(engine);
+                    if (!checkOnly)
+                    {
+                        var current = StartupStamp.Current(cfg);
+                        if (current.Targets != stamp.Targets || current.Proxy != stamp.Proxy)
+                            throw new InvalidDataException("启动期间应用或配置发生变化，正在重新检查。");
+                        if (!quickProxy) stamp.Save(StartupStamp.Location);
+                        Supervise(engine);
+                    }
                 }
             }
             finally
@@ -337,7 +361,12 @@ $s.ProcessId
                     session.StartCore(checkOnly);
                 }
             }
-            catch (InvalidDataException) { throw; }
+            catch (InvalidDataException)
+            {
+                if (!checkOnly && session.firewallWatch != null && session.firewallWatch.Unhealthy)
+                    StartupStamp.Invalidate();
+                throw;
+            }
             catch (OperationCanceledException) { throw; }
             catch (Exception error)
             {

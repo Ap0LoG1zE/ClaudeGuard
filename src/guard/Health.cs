@@ -202,7 +202,8 @@ namespace ClaudeGuard
                     {
                         if (!legacy && !string.Equals(ni.Name, adapter, StringComparison.OrdinalIgnoreCase)) continue;
                         found = true;
-                        if (legacy && string.Equals(ni.Name, cfg.tunAdapterName, StringComparison.OrdinalIgnoreCase)) h.tunUp = true;
+                        if (!legacy) break; // Dedicated mode enforces IPv4 at its own listener and routes.
+                        if (string.Equals(ni.Name, cfg.tunAdapterName, StringComparison.OrdinalIgnoreCase)) h.tunUp = true;
                         IPInterfaceProperties props = ni.GetIPProperties();
                         foreach (UnicastIPAddressInformation ua in props.UnicastAddresses)
                         {

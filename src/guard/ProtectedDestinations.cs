@@ -81,7 +81,7 @@ namespace ClaudeGuard
 
         internal static string[] Routes(string proxy)
         {
-            var rules = new List<string>();
+            var rules = new List<string> { "IP-CIDR6,::/0,REJECT,no-resolve" };
             foreach (string domain in Suffixes)
                 rules.Add("DOMAIN-SUFFIX," + domain + "," + proxy);
             foreach (string host in Hosts)

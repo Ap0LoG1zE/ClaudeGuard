@@ -131,6 +131,7 @@ namespace ClaudeGuard
             }
 
             string expectedExitIP = CheckExpectedExitIP(root["expectedExitIP"]);
+            if (expectedExitIP.Contains(":")) Fail("专用代理已禁用 IPv6，请填写公网 IPv4 出口。");
             int port = CheckPort(root["port"]);
             string interfaceName = CheckInterface(root["interface"]);
             Dictionary<string, object> proxy = BuildProxy(root["node"]);
@@ -141,6 +142,7 @@ namespace ClaudeGuard
             tun["enable"] = false;
             Dictionary<string, object> dns = new Dictionary<string, object>();
             dns["enable"] = false;
+            dns["ipv6"] = false;
             object[] proxies = new object[] { proxy };
             string[] rules = ProtectedDestinations.Routes(ProxyName);
 
@@ -148,6 +150,7 @@ namespace ClaudeGuard
             bool codex = Enabled(root, "protectCodex");
             bool code = Enabled(root, "protectClaudeCode");
             config[codex || code ? "mixed-port" : "socks-port"] = port;
+            config["ipv6"] = false;
             config["allow-lan"] = false;
             config["bind-address"] = "127.0.0.1";
             config["mode"] = "rule";

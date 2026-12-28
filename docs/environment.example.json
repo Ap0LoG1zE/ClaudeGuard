@@ -3,7 +3,6 @@
   "allowedRegions": ["Oregon"],
   "expectedTimeZoneCheck": true,
   "expectedTimeZoneId": "Pacific Standard Time",
-  "forbidGlobalIPv6": true,
   "pythonExe": "",
   "sanitizerScript": "",
   "inboxPollMs": 2000,

@@ -1,4 +1,6 @@
-# ClaudeGuard 0.3.1
+# ClaudeGuard 0.3.2-preview
+
+下文描述 main 预览版。下方公开安装包仍是 0.3.1。
 
 Windows 托盘工具，为 Claude Desktop 提供专用代理、按程序生效的常驻出站封锁和启动前环境检查。也支持 Codex、Claude Code 和上传文件元数据清理。
 
@@ -31,7 +33,7 @@ Windows 托盘工具，为 Claude Desktop 提供专用代理、按程序生效�
 | --- | --- |
 | `interface` | 已连接的物理网卡名称，可用 PowerShell 的 `Get-NetAdapter -Physical` 查看 |
 | `node` | 支持 UDP 的 SS 或 VLESS TCP+TLS 节点，服务器填公网 IPv4。仅在本地填写凭据 |
-| `expectedExitIP` | 该节点实际使用的固定公网出口 IP，可能与服务器 IP 不同 |
+| `expectedExitIP` | 该节点实际使用的固定公网 IPv4 出口，可能与服务器 IP 不同 |
 | `port` | 本机独占的 TCP 和 UDP 端口，默认 19981 |
 | `protectCodex`、`protectClaudeCode` | 省略时自动保护识别到的程序。填 `false` 跳过，填 `true` 要求找到并验证该程序 |
 
@@ -39,13 +41,19 @@ Windows 托盘工具，为 Claude Desktop 提供专用代理、按程序生效�
 
 ### 2. 环境要求 · `runtime\config.json`
 
-核对 `allowedCountries`、`allowedRegions` 和 `expectedTimeZoneId`。模板使用美国俄勒冈州和 Windows 的 `Pacific Standard Time`，请按实际出口修改。Guard 会检查时钟、时区、IPv6、Edge 语言、区域和 WebRTC 等项目。
+核对 `allowedCountries`、`allowedRegions` 和 `expectedTimeZoneId`。模板使用美国俄勒冈州和 Windows 的 `Pacific Standard Time`，请按实际出口修改。Guard 会检查时钟、时区、Edge 语言、区域和 WebRTC 等项目。
 
-**需要开 Clash Verge 吗？** 不需要。Guard 只核对自己启动的 Mihomo 进程、TCP/UDP 监听端口、所选物理网卡和代理出口。不会检查 Clash 的监听端口、TUN 开关或 Windows 系统代理，旧配置的对应字段也不会阻止启动。IPv6 检查限于所选网卡。两套核心需使用不同端口，系统路由或 DNS 冲突仍可能导致出口验证失败。
+**需要开 Clash Verge 吗？** 不需要。Guard 只核对自己启动的 Mihomo 进程、TCP/UDP 监听端口、所选物理网卡和代理出口。不会检查 Clash 的监听端口、TUN 开关或 Windows 系统代理，旧配置的对应字段也不会阻止启动。专用核心只监听 127.0.0.1，关闭 IPv6 并拒绝 IPv6 目标地址。网卡存在 IPv6 地址不影响启动。此设置不控制远端服务器对域名的解析。两套核心需使用不同端口，系统路由或 DNS 冲突仍可能导致出口验证失败。
 
 需要调整系统和浏览器时，参照 [Windows 时区、校时、Edge 语言和 WebRTC 设置与回滚](skills/claude-local-env/references/environment.md)。安装包不会自动修改这些设置。
 
 Guard 沿用原有静态检查。中文字体和 Emoji 无需清零，只有这两项分别贡献 14 分和 1 分时，总计 15 分仍为低风险。[网页实测清单](skills/claude-local-env/references/fuckclaude-checklist.md) 单独列出第三方检测项，不增加启动条件。
+
+## 启动检查
+
+首次成功启动后，Guard 将两段摘要保存到 `runtime\startup.sha256`。日常启动重新识别应用并核对版本、服务、网卡、实际出口 IP、时间和浏览器环境。若核心与配置未变化，跳过重复的 Mihomo 配置自检，地区复核移到后台。代理进程与 TCP/UDP 端口归属仍须验证。
+
+Guard 版本或目标应用变化、摘要缺失或损坏、初始化未完成以及防护需要修复时，会执行完整核验。关闭 Guard 后删除该摘要可强制下次完整检查。手动审计不使用摘要。
 
 ## 日常使用
 
@@ -62,7 +70,7 @@ Guard 沿用原有静态检查。中文字体和 Emoji 无需清零，只有这�
 .\skills\claude-local-env\scripts\audit-claude.ps1 -Exe .\ClaudeGuard.exe
 ```
 
-运行期间，独立监视器每轮检查后等待 250 毫秒，再核对已知封锁的状态、路径和范围。检测到缺失、禁用或查询异常时，Guard 会在监控循环中停止受管会话。连续 2.5 秒没有成功结果也会触发停止。约 30 秒一次的完整审计仍负责核对新增文件和其他策略条件。以上是检查间隔，无法保证在规则失效后立即阻止所有流量。
+运行期间，独立监视器每轮检查后等待 250 毫秒，再核对已知封锁的状态、路径和范围。检测到缺失、禁用或查询异常时，Guard 会在监控循环中停止受管会话。连续 2.5 秒没有成功结果也会触发停止。约 30 秒一次的后台复检负责发现新增文件、版本和服务变化，并复核地区及环境。快速核验不能发现所有高级筛选条件变化。改动 Windows 策略后请手动审计。以上是检查间隔，无法保证在规则失效后立即阻止所有流量。
 
 确认当前 Claude 目录里的全部 EXE 都匹配，且 `audit-locks` 返回 0。「未选择」的程序没有通过这次审计。应用升级后请先让 Guard 同步新路径再启动客户端，旧路径的封锁无法覆盖新路径。
 

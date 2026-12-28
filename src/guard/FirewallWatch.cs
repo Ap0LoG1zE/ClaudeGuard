@@ -6,7 +6,7 @@ using System.Threading;
 
 namespace ClaudeGuard
 {
-    // Read-only, name-addressed INetFwPolicy2 checks. The 30-second PowerShell
+    // Read-only, name-addressed INetFwPolicy2 checks. The full PowerShell
     // audit remains the authority for uncommon rule fields; this watch only
     // detects loss of the already verified local locks while a session runs.
     internal sealed class FirewallWatch : IDisposable
@@ -149,6 +149,8 @@ namespace ClaudeGuard
         }
 
         // Called from the supervisor loop. A failed or wedged probe is fail-closed.
+        internal bool Unhealthy { get { return failure != null || timedOut; } }
+        volatile bool timedOut;
         internal void EnsureHealthy()
         {
             if (disposed != 0) throw new InvalidDataException("防火墙快速核验已停止。");
@@ -159,7 +161,10 @@ namespace ClaudeGuard
             if (reference == 0) throw new InvalidDataException("防火墙快速核验尚未启动。");
             long budget = HealthTimeoutMilliseconds * Stopwatch.Frequency / 1000;
             if (Stopwatch.GetTimestamp() - reference >= budget)
+            {
+                timedOut = true;
                 throw new InvalidDataException("防火墙快速核验超时，正在停止受管会话。");
+            }
         }
 
         public void Dispose()

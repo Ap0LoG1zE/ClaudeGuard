@@ -128,7 +128,7 @@ namespace ClaudeGuard
                             EnsureService(cfg, token).GetAwaiter().GetResult();
                         }
                         else requestedServiceStart = false;
-                        GuardLog.Write("Startup local " + (prepared == null ? "refresh" : "verified") +
+                        GuardLog.Write("Startup local " + (prepared == null ? "refresh" : prepared.QuickLocks ? "quick" : "full") +
                             " elapsedMs=" + elapsed.ElapsedMilliseconds);
                         if (!cfg.ProtectCodex)
                             PostUi(delegate { CodexStatus(cfg.AutoCodex ? "未安装" : "未启用"); });
