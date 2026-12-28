@@ -76,7 +76,9 @@ namespace ClaudeGuard
             AddItem("打开隔离区（未安全清理）", delegate { OpenFolder(SanitizerRunner.Quarantine); });
             menu.Items.Add(new ToolStripSeparator());
             AddItem("打开运行日志", delegate { OpenLog(); });
+            menu.Items.Add(new ToolStripSeparator());
             AddItem(proxyMode ? "退出 ClaudeGuard" : "退出 ClaudeGuard（保留直连封锁）", delegate { ExitGuard(true); });
+            if (!SystemInformation.HighContrast) new TrayMenuRenderer(menu);
             icon = new NotifyIcon();
             icon.Icon = iconGray;
             icon.Text = "ClaudeGuard 正在启动";

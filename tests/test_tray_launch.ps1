@@ -129,7 +129,18 @@ try {
     if ($null -eq $ctx) { throw 'TrayContext constructor returned null' }
 
     $menu = $menuField.GetValue($ctx)
-    if ($null -eq $menu -or $menu -isnot [System.Windows.Forms.ToolStrip]) { throw 'Private menu field is not a ToolStrip' }
+    if ($null -eq $menu -or $menu -isnot [System.Windows.Forms.ContextMenuStrip]) { throw 'Private menu field is not a ContextMenuStrip' }
+    # Codex dark menu: RGB(41,41,41) surface, no image/check gutter, custom dark renderer.
+    if (![Windows.Forms.SystemInformation]::HighContrast) {
+        $expectedMenuBack = [System.Drawing.Color]::FromArgb(41, 41, 41)
+        if ($menu.BackColor.ToArgb() -ne $expectedMenuBack.ToArgb()) { throw ('Tray menu BackColor must be RGB 41,41,41; got ' + $menu.BackColor.ToString()) }
+        if ($menu.ShowImageMargin) { throw 'Tray menu must hide the image margin' }
+        if ($menu.ShowCheckMargin) { throw 'Tray menu must hide the check margin' }
+        $renderer = $menu.Renderer
+        if ($null -eq $renderer) { throw 'Tray menu must use the custom dark TrayMenuRenderer' }
+        $rendererType = $renderer.GetType()
+        if ($rendererType.Name -cne 'TrayMenuRenderer' -or $rendererType.Assembly -ne $asm) { throw ('Tray menu must use custom TrayMenuRenderer from this assembly; got ' + $rendererType.FullName) }
+    }
 
     # Only inspect state; constructor only: never PerformClick, raise Click, QueueStartup, or invoke any action.
     foreach ($form in @([System.Windows.Forms.Application]::OpenForms)) {
@@ -201,7 +212,7 @@ try {
     catch { $rejected = $_.Exception.GetBaseException() -is [System.IO.InvalidDataException] }
     if (!$rejected) {throw 'Invalid new pin was ignored'}
     Write-Host 'Settings reload, SS 2022, reserved IP rejection and read-only checks passed'
-    Write-Host 'Hidden tray init passed: disabled status, separators, disabled Start until ready, no Stop, normal Exit retained; no visible forms or settings writes'
+    Write-Host 'Hidden tray init passed: dark RGB(41,41,41) Codex menu with TrayMenuRenderer and no margins, disabled status, separators, disabled Start until ready, no Stop, enabled Exit; no visible forms or settings writes'
 } finally {
     if ($null -ne $ctx -and $null -ne $type) {
         $fields = @($type.GetFields($anyInstance))

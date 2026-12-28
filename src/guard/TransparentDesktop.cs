@@ -13,7 +13,7 @@ namespace ClaudeGuard
     internal static class TransparentDesktop
     {
         internal static readonly Encoding Utf8 = new UTF8Encoding(false, true);
-        internal static readonly string Root = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? Environment.GetFolderPath(
+        internal static readonly string Root = GuardPaths.PortableRuntime ?? Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? Environment.GetFolderPath(
             Environment.SpecialFolder.LocalApplicationData), "ClaudeGuard", "Transparent");
 
         internal static string Read(string file)

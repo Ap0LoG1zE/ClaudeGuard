@@ -58,10 +58,22 @@ namespace ClaudeGuard
 
     public static class GuardPaths
     {
+        internal static string PortableRuntime
+        {
+            get
+            {
+                string root = AppDomain.CurrentDomain.BaseDirectory;
+                return File.Exists(Path.Combine(root, "ClaudeGuard.portable"))
+                    ? Path.Combine(root, "runtime") : null;
+            }
+        }
+
         public static string AppData
         {
             get
             {
+                string portable = PortableRuntime;
+                if (portable != null) { Directory.CreateDirectory(portable); return portable; }
                 string over = Environment.GetEnvironmentVariable("CLAUDEGUARD_RUNTIME");
                 if (!string.IsNullOrWhiteSpace(over)) { Directory.CreateDirectory(over); return over; }
                 try

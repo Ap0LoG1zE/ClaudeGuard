@@ -35,7 +35,7 @@ namespace ClaudeGuard
         internal static TransparentConfig LoadSettings()
         {
             string path = Path.Combine(TransparentDesktop.Root, "settings.json");
-            if (!File.Exists(path)) throw new InvalidDataException("找不到 %LOCALAPPDATA%\\ClaudeGuard\\Transparent\\settings.json。");
+            if (!File.Exists(path)) throw new InvalidDataException("找不到配置文件 " + path);
             return TransparentConfig.Parse(TransparentDesktop.Read(path));
         }
 

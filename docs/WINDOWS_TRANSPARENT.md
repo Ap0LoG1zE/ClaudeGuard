@@ -14,6 +14,15 @@
 - 预检只读取当前生效防火墙策略，不增删规则。当前 Desktop 安装目录（含子目录）下的全部 `.exe` 必须已有生效的专用逐路径出站封锁（`ClaudeGuard-Lock-*`，出站阻止、程序路径精确匹配），用于阻止直连回退，**必须保留**。存在生效的全局 `ClaudeGuard-Block-*`、封锁缺失/停用/不完整，或防火墙配置未启用/未使用本地规则时，预检直接失败，不进入独立进程探测或内核检查；不要停用系统防火墙或移除这些逐路径封锁。
 - 限制同第 7 节：仍受 ProxiFyre 子进程跟踪、DNS/回环/IPv6 分片、已有后台实例及 MSIX/系统代理代发等限制，且不覆盖其他本机代理、外部服务、变更路径或应用更新后的新可执行文件；`settings.json` 含明文凭据，只保留在当前用户受限目录。
 
+## 便携目录
+
+放置空文件 `ClaudeGuard.portable` 后，以下目录相对于 `ClaudeGuard.exe` 所在位置。本文其余步骤中的默认用户配置目录需替换为这里的 `runtime`。该模式优先于 `CLAUDEGUARD_RUNTIME`。请先限制目录访问权限，避免其他用户读取节点凭据。
+
+- `runtime\settings.json` 保存节点、端口和程序路径。把 `core` 改为本次安装的 `Mihomo-B\mihomo.exe` 的绝对路径。
+- `runtime\config.json` 保存环境检查要求。日志与上传目录分别是 `runtime\logs` 和 `runtime\uploads`。
+- `runtime\app-config.json` 是生成的服务规则。ProxiFyre 服务仍从其安装目录读取生效副本。驱动和服务由 Windows 管理。
+- 迁移后重新指向桌面快捷方式。更换安装目录不会自动搬移旧文件。不要随软件分发个人运行目录。
+
 ## 1. 前提与组成
 
 - Windows 10/11 x64，普通用户可直接启动的 Claude Desktop（`Claude.exe`），独立 Mihomo B（`mihomo.exe`），ProxiFyre 2.13.1 及 Windows Packet Filter 驱动，以及专用 `ProxiFyreService`（可由托盘请求启动、管理员手动启动或 CLI 预检要求为运行中）。
