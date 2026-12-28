@@ -175,19 +175,34 @@ namespace ClaudeGuard
 
         public static GuardHealth CheckLocal(GuardConfig cfg)
         {
+            return CheckNetwork(cfg, null);
+        }
+
+        internal static GuardHealth CheckDedicated(GuardConfig cfg, string adapter)
+        {
+            if (String.IsNullOrWhiteSpace(adapter)) throw new ArgumentException("adapter");
+            return CheckNetwork(cfg, adapter);
+        }
+
+        static GuardHealth CheckNetwork(GuardConfig cfg, string adapter)
+        {
+            bool legacy = adapter == null;
+            bool found = false;
             GuardHealth h = new GuardHealth();
             h.checkedAt = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss.fffzzz");
             h.admin = IsAdmin();
             h.timezone = TimeZoneInfo.Local.Id;
             h.timezoneExpected = cfg.expectedTimeZoneId;
-            if (!TcpOpen(cfg.localProxyHost, cfg.localProxyPort, 450)) h.reasons.Add("local_proxy_port_unreachable");
+            if (legacy && !TcpOpen(cfg.localProxyHost, cfg.localProxyPort, 450)) h.reasons.Add("local_proxy_port_unreachable");
             try
             {
                 foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
                 {
                     if (ni.OperationalStatus == OperationalStatus.Up)
                     {
-                        if (string.Equals(ni.Name, cfg.tunAdapterName, StringComparison.OrdinalIgnoreCase)) h.tunUp = true;
+                        if (!legacy && !string.Equals(ni.Name, adapter, StringComparison.OrdinalIgnoreCase)) continue;
+                        found = true;
+                        if (legacy && string.Equals(ni.Name, cfg.tunAdapterName, StringComparison.OrdinalIgnoreCase)) h.tunUp = true;
                         IPInterfaceProperties props = ni.GetIPProperties();
                         foreach (UnicastIPAddressInformation ua in props.UnicastAddresses)
                         {
@@ -198,17 +213,18 @@ namespace ClaudeGuard
                 }
             }
             catch (Exception ex) { h.reasons.Add("network_interface_enumeration_error:" + ex.Message); }
-            h.tunDetail = h.tunUp ? "TUN adapter " + cfg.tunAdapterName + " is Up" : "TUN adapter " + cfg.tunAdapterName + " not found/Up";
-            if (cfg.requireTun && !h.tunUp) h.reasons.Add("tun_adapter_down:" + cfg.tunAdapterName);
+            if (!legacy && !found) h.reasons.Add("dedicated_adapter_down");
+            if (legacy) h.tunDetail = h.tunUp ? "TUN adapter " + cfg.tunAdapterName + " is Up" : "TUN adapter " + cfg.tunAdapterName + " not found/Up";
+            if (legacy && cfg.requireTun && !h.tunUp) h.reasons.Add("tun_adapter_down:" + cfg.tunAdapterName);
             if (cfg.forbidGlobalIPv6 && h.globalIPv6.Count > 0) h.reasons.Add("global_ipv6_present:" + string.Join(",", h.globalIPv6.ToArray()));
-            try
+            if (legacy) try
             {
                 object pe = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Internet Settings", "ProxyEnable", 0);
                 object ps = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Internet Settings", "ProxyServer", "");
                 h.systemProxyOn = Convert.ToInt32(pe) == 1 && ProxyMatchesLocal(Convert.ToString(ps), cfg.localProxyHost, cfg.localProxyPort);
             }
             catch { h.systemProxyOn = false; }
-            if (cfg.requireSystemProxy && !h.systemProxyOn) h.reasons.Add("windows_system_proxy_not_pointing_to_local_port");
+            if (legacy && cfg.requireSystemProxy && !h.systemProxyOn) h.reasons.Add("windows_system_proxy_not_pointing_to_local_port");
             if (cfg.expectedTimeZoneCheck && !string.Equals(h.timezone, cfg.expectedTimeZoneId, StringComparison.OrdinalIgnoreCase))
                 h.reasons.Add("system_timezone_mismatch:" + h.timezone);
             h.healthy = false;

@@ -15,10 +15,10 @@ namespace ClaudeGuard
                 throw new InvalidDataException("系统时间与 HTTPS 服务器相差超过两分钟，请先同步 Windows 时间。");
         }
 
-        internal static void CheckLocal()
+        internal static void CheckLocal(string adapter)
         {
             var options = GuardConfig.Load(GuardPaths.DefaultConfig);
-            var local = HealthChecker.CheckLocal(options);
+            var local = HealthChecker.CheckDedicated(options, adapter);
             if (local.reasons.Count > 0)
                 throw new InvalidDataException("本机环境检查失败：" + String.Join(", ", local.reasons.Select(s => s.Split(':')[0])));
             var fp = FingerprintChecker.Check();

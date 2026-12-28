@@ -4,6 +4,20 @@ $root=Split-Path -Parent $PSScriptRoot
 $asm=[Reflection.Assembly]::LoadFrom((Join-Path $root 'bin\ClaudeGuard.exe'))
 $static=[Reflection.BindingFlags]'NonPublic,Static'
 $inst=[Reflection.BindingFlags]'NonPublic,Instance'
+# Legacy Clash settings must not become dependencies of the dedicated core.
+$health=$asm.GetType('ClaudeGuard.HealthChecker').GetMethod('CheckDedicated',$static)
+$opt=[Activator]::CreateInstance($asm.GetType('ClaudeGuard.GuardConfig'))
+$opt.requireTun=$true
+$opt.tunAdapterName='missing-test-tun'
+$opt.localProxyHost='127.0.0.1'
+$opt.localProxyPort=0
+$opt.requireSystemProxy=$true
+$opt.expectedTimeZoneId='missing-test-timezone'
+$opt.forbidGlobalIPv6=$false
+$nic=[Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()|Where-Object OperationalStatus -eq Up|Select-Object -First 1
+$reasons=$health.Invoke($null,@($opt,$nic.Name)).reasons -join ','
+if($reasons -notmatch '^system_timezone_mismatch:[^,]+$'){throw "External proxy coupling: $reasons"}
+if($health.Invoke($null,@($opt,'missing-test-interface')).reasons -notcontains 'dedicated_adapter_down'){throw 'Missing selected adapter accepted'}
 $config=$asm.GetType('ClaudeGuard.TransparentConfig')
 $update=$asm.GetType('ClaudeGuard.DesktopUpdate')
 $apply=$asm.GetType('ClaudeGuard.CodexPackage').GetMethod('ApplyInventory',$static)
@@ -32,6 +46,13 @@ foreach($mask in 0,1,2,3) {
     $mihomo=$config.GetProperty('MihomoJson',$inst).GetValue($cfg,$null)|ConvertFrom-Json
     if([bool]$mihomo.'mixed-port' -ne [bool]$mask){throw 'Listener mismatch'}
 }
+$initial=$update.GetMethod('InitialScript',$static).Invoke($null,@($cfg))
+$parseErrors=$null
+$null=[Management.Automation.Language.Parser]::ParseInput($initial,[ref]$null,[ref]$parseErrors)
+if($parseErrors -or [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($initial)).Length -gt 30800){throw 'Invalid initial policy script'}
+if(!$initial.Contains('Test-Path -LiteralPath $file') -or !$initial.Contains('[IO.File]::Move($tmp,$file)') -or
+   $initial.Contains('Stop-Service') -or $initial.Contains('REPLACE_LOCALLY') -or
+   $initial.IndexOf('New-NetFirewallRule') -lt 0 -or $initial.IndexOf('New-NetFirewallRule') -gt $initial.IndexOf('[IO.File]::Move')){throw 'Unsafe provisioning'}
 $json=$rules.Invoke($null,@($cfg))
 function Test-OwnedPolicy([string]$text) {
     $policy=$strict.Invoke($null,@($text))

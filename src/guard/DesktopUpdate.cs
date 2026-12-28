@@ -86,11 +86,13 @@ if (![IO.File]::Exists($registered)) {exit 12}
 
         // Only the service policy is read as administrator. Never pass credentials,
         // user-writable script paths or an executable selected by settings to UAC.
-        const string CheckService = @"
+        const string LocateService = @"
 $service=Get-CimInstance Win32_Service -Filter ""Name='ProxiFyreService'""
 $dir=[IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'),'ProxiFyre')
 if ($service.PathName.Trim('""') -ne [IO.Path]::Combine($dir,'ProxiFyre.exe')) {exit 14}
 $file=[IO.Path]::Combine($dir,'app-config.json')
+";
+        const string CheckService = LocateService + @"
 if ((Get-Item -LiteralPath $file).Attributes -band [IO.FileAttributes]::ReparsePoint) {exit 15}
 if ((Get-FileHash -LiteralPath $file).Hash -ne $expected) {exit 16}
 ";
@@ -138,6 +140,24 @@ try {
 [IO.File]::Delete($backup)
 exit 0
 ";
+        internal static string InitialScript(TransparentConfig cfg)
+        {
+            if (!IsManaged(cfg.Desktop)) throw new InvalidDataException("请先安装正式版 Claude Desktop。");
+            string rules = Convert.ToBase64String(TransparentDesktop.Utf8.GetBytes(TransparentDesktop.Rules(cfg)));
+            return CheckRegistration(cfg.Desktop) + CodexPackage.Check(cfg) + LocateService + @"
+if ($service.State -ne 'Stopped' -or (Test-Path -LiteralPath $file)) {exit 15}
+if ((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint) {exit 15}
+" + InstallLocks + @"
+$tmp=$file+'.'+[Guid]::NewGuid().ToString('N')
+try {
+    [IO.File]::WriteAllBytes($tmp,[Convert]::FromBase64String('" + rules + @"'))
+    [IO.File]::Move($tmp,$file)
+} finally { [IO.File]::Delete($tmp) }
+Start-Service ProxiFyreService
+exit 0
+";
+        }
+
         internal static string Script(TransparentConfig cfg, byte[] original)
         {
             if (!IsManaged(cfg.Desktop)) throw new InvalidDataException("Desktop 安装位置不受支持。");
@@ -286,6 +306,21 @@ exit 0
             string policy = Path.Combine(Programs, "ProxiFyre", "app-config.json");
             token.ThrowIfCancellationRequested();
             progress.Report("正在核对 Windows 常驻防火墙规则…");
+            // Only an installer-provisioned dedicated service may receive its first policy.
+            string marker = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ClaudeGuard.initial");
+            if (!File.Exists(policy) && File.Exists(marker) && GuardPaths.PortableRuntime != null)
+            {
+                string identity = TransparentDesktop.Rules(next);
+                if (attempted == identity) throw new InvalidDataException("初始化未完成，请检查专用服务并重启 Guard。");
+                attempted = identity;
+                progress.Report("首次配置专用服务和常驻封锁…");
+                Elevate(InitialScript(next));
+                VerifyLocks(next);
+                if (!TransparentDesktop.Equal(StrictJson.Parse(TransparentDesktop.Read(policy)), StrictJson.Parse(identity)))
+                    throw new InvalidDataException("初始化规则复核失败。");
+                File.Delete(marker);
+                attempted = null;
+            }
             byte[] original;
             object actual;
             try

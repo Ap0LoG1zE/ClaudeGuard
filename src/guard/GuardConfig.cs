@@ -46,6 +46,19 @@ namespace ClaudeGuard
             if (cfg.allowedRegions == null) cfg.allowedRegions = new List<string>();
             if (cfg.egressEndpoints == null || cfg.egressEndpoints.Count == 0)
                 cfg.egressEndpoints = new List<string> { "https://api.ip.sb/geoip" };
+            // Upgrade portable users without rewriting their environment configuration.
+            if (GuardPaths.PortableRuntime != null && string.IsNullOrWhiteSpace(cfg.pythonExe) &&
+                string.IsNullOrWhiteSpace(cfg.sanitizerScript))
+            {
+                string cleaner = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Cleaner");
+                string runtime = Path.Combine(cleaner, "python.exe");
+                string script = Path.Combine(cleaner, "sanitize_uploads.py");
+                if (File.Exists(runtime) && File.Exists(script))
+                {
+                    cfg.pythonExe = runtime;
+                    cfg.sanitizerScript = script;
+                }
+            }
             if (cfg.extraTargets == null) cfg.extraTargets = new List<string>();
             if (cfg.pollIntervalMs < 250) cfg.pollIntervalMs = 250;
             if (cfg.egressCheckIntervalMs <= 0) cfg.egressCheckIntervalMs = 30000;

@@ -1,0 +1,161 @@
+#define Stage "..\dist\setup-stage"
+[Setup]
+AppId=Ap0LoG1zE.ClaudeGuard
+AppName=ClaudeGuard
+AppVersion=0.3.0
+VersionInfoVersion=0.3.0.0
+AppPublisher=Ap0LoG1zE
+AppPublisherURL=https://github.com/Ap0LoG1zE/ClaudeGuard
+DefaultDirName={localappdata}\Programs\ClaudeGuard
+DisableDirPage=no
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64
+ArchitecturesInstallIn64BitMode=x64
+MinVersion=10.0
+OutputDir=..\dist
+#ifdef Smoke
+OutputBaseFilename=ClaudeGuard-Smoke
+Uninstallable=no
+UsePreviousAppDir=no
+#else
+OutputBaseFilename=ClaudeGuard-0.3.0-win-x64-Setup
+#endif
+SetupIconFile=..\assets\claude-white.ico
+UninstallDisplayIcon={app}\ClaudeGuard.exe
+Compression=lzma2/fast
+SolidCompression=yes
+WizardStyle=modern
+CloseApplications=no
+RestartApplications=no
+AllowNetworkDrive=no
+AllowUNCPath=no
+AllowNoIcons=yes
+SetupLogging=yes
+[Languages]
+Name: "zh"; MessagesFile: "..\dist\setup-tools\zh.isl"
+[Messages]
+FinishedLabel=安装完成。请先编辑 runtime\settings.json 中的节点、出口和网卡，并核对 runtime\config.json。保存工作并退出目标程序后，再打开 ClaudeGuard。
+FinishedLabelNoIcons=安装完成。请先核对 runtime\settings.json 和 runtime\config.json，再启动 ClaudeGuard。
+[Tasks]
+Name: "desktopicon"; Description: "创建桌面快捷方式"
+[Files]
+Source: "{#Stage}\Prepare.exe"; Flags: dontcopy
+Source: "..\docs\transparent.example.json"; Flags: dontcopy
+Source: "..\docs\environment.example.json"; Flags: dontcopy
+Source: "{#Stage}\bin\ClaudeGuard.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Stage}\empty"; DestDir: "{app}"; DestName: "ClaudeGuard.portable"; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "{#Stage}\empty"; DestDir: "{app}"; DestName: "ClaudeGuard.initial"; Check: FreshService
+Source: "{tmp}\mihomo.exe"; DestDir: "{app}\Mihomo-B"; Flags: external ignoreversion
+Source: "{tmp}\settings.json"; DestDir: "{app}\runtime"; Flags: external onlyifdoesntexist uninsneveruninstall
+Source: "{tmp}\config.json"; DestDir: "{app}\runtime"; Flags: external onlyifdoesntexist uninsneveruninstall
+Source: "{#Stage}\Cleaner\*"; DestDir: "{app}\Cleaner"; Flags: ignoreversion recursesubdirs
+Source: "..\README.md"; DestDir: "{app}"
+Source: "..\LICENSE"; DestDir: "{app}"
+Source: "..\THIRD_PARTY*"; DestDir: "{app}"
+Source: "..\docs\WINDOWS_TRANSPARENT.md"; DestDir: "{app}\docs"
+Source: "..\skills\claude-local-env\*"; DestDir: "{app}\skills\claude-local-env"; Flags: recursesubdirs
+#ifndef Smoke
+[Icons]
+Name: "{userprograms}\ClaudeGuard"; Filename: "{app}\ClaudeGuard.exe"; WorkingDir: "{app}"
+Name: "{userdesktop}\ClaudeGuard"; Filename: "{app}\ClaudeGuard.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+#endif
+[Code]
+const
+  ServiceKey = 'SYSTEM\CurrentControlSet\Services\ProxiFyreService';
+  ProxyHash = '95e27f766e74686f3787760a3e668534f399dba19e3db8e1375aaa8a3ba99c7b';
+  CoreHash = 'a8d1ed596cf647bcc6075a4b277c75b5a11335e4c8d894efc3d663c412f99da1';
+var
+  Downloads: TDownloadWizardPage;
+  Provisioned: Boolean;
+
+procedure InitializeWizard;
+begin
+  Downloads := CreateDownloadPage('准备 ClaudeGuard', '从官方发布页下载组件并核对 SHA-256', nil);
+end;
+
+function FreshService: Boolean;
+begin
+  Result := Provisioned;
+end;
+
+function ServiceReady: Boolean;
+var
+  Path: String;
+  Version: Int64;
+begin
+  Result := False;
+  if not RegQueryStringValue(HKLM64, ServiceKey, 'ImagePath', Path) then exit;
+  if CompareText(RemoveQuotes(Path), ExpandConstant('{commonpf64}\ProxiFyre\ProxiFyre.exe')) <> 0 then exit;
+  if not GetPackedVersion(RemoveQuotes(Path), Version) then exit;
+  Result := (ComparePackedVersion(Version, PackVersionComponents(2,13,1,0)) >= 0) and
+    RegKeyExists(HKLM64, 'SYSTEM\CurrentControlSet\Services\ndisrd');
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+  Missing: Boolean;
+  Temp, Bundle, Arguments: String;
+begin
+  Result := '';
+  Temp := ExpandConstant('{tmp}');
+  Bundle := Temp + '\ProxiFyre-setup.exe';
+  Missing := not RegKeyExists(HKLM64, ServiceKey);
+#ifdef Smoke
+  if Missing then RaiseException('Smoke test requires preinstalled ProxiFyre');
+#endif
+  if (not Missing) and (not ServiceReady) then begin
+    Result := '现有 ProxiFyre 路径、版本或驱动不兼容。请先检查该服务，安装程序不会替换它。';
+    exit;
+  end;
+  if FileExists(ExpandConstant('{app}\ClaudeGuard.exe')) and not FileExists(ExpandConstant('{app}\ClaudeGuard.portable')) then begin
+    Result := '请为便携配置选择独立的 ClaudeGuard 安装目录。';
+    exit;
+  end;
+  Downloads.Clear;
+  Downloads.Add('https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-amd64-v1-v1.19.36.zip','mihomo.zip',CoreHash);
+  if Missing then
+    Downloads.Add('https://github.com/wiresock/proxifyre/releases/download/v2.13.1/ProxiFyre-2.13.1-win-x64-setup.exe','ProxiFyre-setup.exe',ProxyHash);
+  Downloads.Show;
+  try
+    try
+      Downloads.Download;
+      ExtractTemporaryFile('Prepare.exe');
+      ExtractTemporaryFile('transparent.example.json');
+      ExtractTemporaryFile('environment.example.json');
+      Arguments := AddQuotes(ExpandConstant('{app}'));
+      if not Exec(Temp + '\Prepare.exe', Arguments, Temp, SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then begin
+        if Code = 11 then Result := '请先为当前用户安装正式版 Claude Desktop x64，再重试。'
+        else Result := '准备组件失败，代码 ' + IntToStr(Code);
+        exit;
+      end;
+      if Missing then begin
+        if FileExists(ExpandConstant('{commonpf64}\ProxiFyre\app-config.json')) then begin
+          Result := '检测到旧的 ProxiFyre 策略。请先确认服务归属和配置。';
+          exit;
+        end;
+        if (CompareText(GetSHA256OfFile(Bundle), ProxyHash) <> 0) then RaiseException('ProxiFyre 校验失败');
+        if not ShellExec('open',Bundle,'/install /passive /norestart',Temp,SW_SHOW,ewWaitUntilTerminated,Code)
+          or ((Code <> 0) and (Code <> 3010)) then begin
+          Result := 'ProxiFyre 安装未完成，代码 ' + IntToStr(Code);
+          exit;
+        end;
+        NeedsRestart := Code = 3010;
+        Provisioned := True;
+        if not ServiceReady then Result := '未检测到专用服务或驱动。请重启系统后复查。';
+      end;
+    except
+      Result := GetExceptionMessage;
+    end;
+  finally
+    Downloads.Hide;
+  end;
+end;
+
+function UpdateReadyMemo(Space, NewLine, A, B, C, D, E, F: String): String;
+begin
+  Result := B + NewLine + F + NewLine + NewLine + '安装 Guard、专用 Mihomo 和文件清理器。请选用仅你自己可写的目录，并退出旧版 Guard。' +
+    NewLine + NewLine + '需要联网。缺少专用服务时会调用 ProxiFyre 官方安装包，安装系统服务、网络驱动及所需运行库，可能要求管理员权限或重启。已有服务必须专供 Guard 使用。' +
+    NewLine + NewLine + '首次运行 Guard 可能写入常驻出站封锁。卸载会保留配置、用户文件、服务、驱动和防火墙规则。';
+end;

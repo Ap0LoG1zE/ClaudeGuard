@@ -155,7 +155,7 @@ $s.ProcessId
             string observed = TransparentConfig.CheckExpectedExitIP(ip);
             if (observed != cfg.ExpectedExitIP) throw new InvalidDataException("实际出口与预期不一致。");
             TransparentEnvironment.VerifyRegion(observed, url => Execute("curl.exe",args + url,11000,null));
-            TransparentEnvironment.CheckLocal();
+            TransparentEnvironment.CheckLocal(cfg.InterfaceName);
         }
 
         void Recheck()
