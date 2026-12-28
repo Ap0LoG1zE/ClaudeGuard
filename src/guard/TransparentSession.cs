@@ -101,10 +101,30 @@ namespace ClaudeGuard
             }
         }
 
-        void Inspect()
+        // Same startup only: no persisted health result, and no fast path during provisioning.
+        internal static TransparentSession TryPrepare(TransparentConfig cfg)
+        {
+            if (!DesktopUpdate.IsManaged(cfg.Desktop) || !File.Exists(cfg.Desktop) ||
+                File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ClaudeGuard.initial")) ||
+                !HasService()) return null;
+            var session = new TransparentSession(cfg);
+            try
+            {
+                session.Inspect(true);
+                string expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                    "ProxiFyre", "app-config.json");
+                if (!String.Equals(session.policy, expected, StringComparison.OrdinalIgnoreCase)) return null;
+                return session;
+            }
+            catch (InvalidDataException) { return null; }
+            catch (IOException) { return null; }
+            catch (AggregateException) { return null; }
+        }
+
+        void Inspect(bool discover = false)
         {
             // Pass the user-supplied adapter name as data, never as PowerShell code.
-            string script = DesktopUpdate.CheckRegistration(cfg.Desktop) + CodexPackage.Check(cfg) + @"
+            string script = DesktopUpdate.CheckRegistration(cfg.Desktop) + (discover ? "" : CodexPackage.Check(cfg)) + @"
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 if (@(Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.Name -eq $env:CG_INTERFACE }).Count -ne 1) {exit 2}
@@ -113,9 +133,19 @@ if ($s.State -ne 'Running' -or !$s.ProcessId) {exit 4}
 $s.ProcessId
 [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($s.PathName))
 " + TransparentPolicy.Query;
-            string id = Execute(@"WindowsPowerShell\v1.0\powershell.exe",
+            Func<string> read = () => Execute(@"WindowsPowerShell\v1.0\powershell.exe",
                 "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script)),
                 25000, cfg.InterfaceName);
+            string id;
+            if (discover)
+            {
+                // Independent read-only queries. Verify coverage against this exact inventory below.
+                var state = Task.Run(read);
+                var inventory = Task.Run(() => CodexPackage.Discover(cfg));
+                Task.WaitAll(state, inventory);
+                id = state.Result;
+            }
+            else id = read();
             var lines = id.Split(new[] {'\r', '\n'}, StringSplitOptions.RemoveEmptyEntries);
             if (lines.Length < 2) throw new InvalidDataException("无法核对服务和防火墙状态。");
             TransparentPolicy.VerifyAll(cfg, lines.Skip(2).Select(line => Encoding.Unicode.GetString(Convert.FromBase64String(line))).ToArray());
@@ -225,6 +255,7 @@ $s.ProcessId
                         previous = null;
                     }
                     bool active = job.Active;
+                    if (!previous.HasValue) GuardLog.Write("Startup: initial process capture completed.");
                     if (previous != active) Stage(active ? Attached : Ready);
                     previous = active;
                     cancel.WaitHandle.WaitOne(350);
@@ -277,18 +308,27 @@ $s.ProcessId
         }
 
         internal static void Run(TransparentConfig cfg, bool checkOnly, CancellationToken token = default(CancellationToken), IProgress<string> progress = null, Func<bool> takeLaunchRequest = null,
-            Func<bool> takeCodex = null, Action<bool> codexAvailable = null)
+            Func<bool> takeCodex = null, Action<bool> codexAvailable = null, TransparentSession prepared = null)
         {
             if (cfg.ExpectedExitIP == null) throw new InvalidDataException("请先确认出口地址。");
             if (TransparentDesktop.Admin()) throw new InvalidDataException("请使用普通用户运行。");
             if (!File.Exists(cfg.Desktop)) throw new InvalidDataException("找不到 Claude Desktop 主程序。");
             if (!File.Exists(cfg.Core)) throw new InvalidDataException("找不到专用 Mihomo B 主程序。");
-            var session = new TransparentSession(cfg) { cancel = token, progress = progress, takeLaunchRequest = takeLaunchRequest,
-                takeCodex = takeCodex, codexAvailable = codexAvailable };
+            if (prepared != null && (!Object.ReferenceEquals(cfg, prepared.cfg) || prepared.firewallWatch != null))
+                throw new InvalidDataException("启动配置已变化。");
+            var session = prepared ?? new TransparentSession(cfg);
+            session.cancel = token;
+            session.progress = progress;
+            session.takeLaunchRequest = takeLaunchRequest;
+            session.takeCodex = takeCodex;
+            session.codexAvailable = codexAvailable;
             try
             {
-                session.Stage("检查物理网卡、防火墙和 ProxiFyre 服务…");
-                session.Inspect();
+                if (prepared == null)
+                {
+                    session.Stage("检查物理网卡、防火墙和 ProxiFyre 服务…");
+                    session.Inspect();
+                }
                 using (var watch = new FirewallWatch(cfg))
                 {
                     session.firewallWatch = watch;

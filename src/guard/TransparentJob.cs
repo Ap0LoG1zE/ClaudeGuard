@@ -34,6 +34,9 @@ namespace ClaudeGuard
         [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
 
         private IntPtr handle;
+        // Unrelated pre-existing jobs cannot share a single nested child job.
+        readonly System.Collections.Generic.List<TransparentJob> nested =
+            new System.Collections.Generic.List<TransparentJob>();
         internal TransparentJob()
         {
             handle = CreateJobObject(IntPtr.Zero, IntPtr.Zero);
@@ -121,8 +124,30 @@ namespace ClaudeGuard
 
         // A manual launch keeps its original parent. Pin the PID while validating
         // its image and assigning it to the same kill-on-close job as tray launches.
+        bool Owns(IntPtr query)
+        {
+            bool member;
+            if (IsProcessInJob(query, handle, out member) && member) return true;
+            foreach (var child in nested)
+                if (IsProcessInJob(query, child.handle, out member) && member) return true;
+            return false;
+        }
+
+        internal static string TargetName(string executable)
+        {
+            if (executable.IndexOf(@"\claude-code\", StringComparison.OrdinalIgnoreCase) >= 0) return "Claude Code";
+            if (Path.GetFileName(executable).Equals("Claude.exe", StringComparison.OrdinalIgnoreCase)) return "Claude Desktop";
+            return executable.EndsWith(@"\resources\codex.exe", StringComparison.OrdinalIgnoreCase) ? "Codex CLI" : "Codex";
+        }
+
         internal void Capture(string executable)
         {
+            for (int i = nested.Count - 1; i >= 0; --i)
+            {
+                if (nested[i].Active) continue;
+                nested[i].Dispose();
+                nested.RemoveAt(i);
+            }
             foreach (var candidate in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executable)))
             using (candidate)
             {
@@ -135,15 +160,31 @@ namespace ClaudeGuard
                     if (!QueryFullProcessImageName(query, 0, path, ref length) ||
                         !String.Equals(path.ToString(), executable, StringComparison.OrdinalIgnoreCase) ||
                         candidate.SessionId != Session) continue;
-                    bool member;
-                    if (IsProcessInJob(query, handle, out member) && member) continue;
+                    if (Owns(query)) continue;
+                    bool inJob;
+                    bool separate = IsProcessInJob(query, IntPtr.Zero, out inJob) && inJob;
+                    TransparentJob branch = separate ? new TransparentJob() : null;
                     IntPtr process = OpenProcess(0x101, false, candidate.Id);
                     try
                     {
-                        if ((process == IntPtr.Zero || !AssignProcessToJobObject(handle, process)) && !candidate.HasExited)
-                            throw new InvalidDataException("无法接管 Desktop，请关闭它并以普通用户重新启动。");
+                        if (process != IntPtr.Zero && AssignProcessToJobObject(separate ? branch.handle : handle, process))
+                        {
+                            if (separate) { nested.Add(branch); branch = null; }
+                            continue;
+                        }
+                        int error = Marshal.GetLastWin32Error();
+                        if (candidate.HasExited || Owns(query)) continue;
+                        string name = TargetName(executable);
+                        GuardLog.Write("Capture failed: " + name + " PID=" + candidate.Id +
+                            " nested=" + separate + " operation=" + (process == IntPtr.Zero ? "open" : "assign") + " win32=" + error);
+                        throw new InvalidDataException("无法接管 " + name + "（PID " + candidate.Id +
+                            "，系统错误 " + error + "）。请保存工作并退出该程序，再从托盘启动。");
                     }
-                    finally { if (process != IntPtr.Zero) CloseHandle(process); }
+                    finally
+                    {
+                        if (process != IntPtr.Zero) CloseHandle(process);
+                        if (branch != null) branch.Dispose();
+                    }
                 }
                 finally { CloseHandle(query); }
             }
@@ -154,6 +195,7 @@ namespace ClaudeGuard
             get
             {
                 if (handle == IntPtr.Zero) return false;
+                foreach (var child in nested) if (child.Active) return true;
                 // JOBOBJECT_BASIC_ACCOUNTING_INFORMATION.ActiveProcesses
                 byte[] counts = new byte[48];
                 if (!QueryInformationJobObject(handle, 1, counts, counts.Length, IntPtr.Zero))
@@ -164,6 +206,8 @@ namespace ClaudeGuard
         public void Dispose()
         {
             if (handle == IntPtr.Zero) return;
+            foreach (var child in nested) child.Dispose();
+            nested.Clear();
             try
             {
                 TerminateJobObject(handle, 1);

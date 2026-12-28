@@ -54,12 +54,14 @@ namespace ClaudeGuard
         }
 
         // Loading is read-only. Only a verified package upgrade can migrate the Desktop field.
-        internal static TransparentConfig LoadSettings()
+        static string ReadSettings()
         {
             string path = Path.Combine(TransparentDesktop.Root, "settings.json");
             if (!File.Exists(path)) throw new InvalidDataException("找不到配置文件 " + path);
-            return TransparentConfig.Parse(TransparentDesktop.Read(path));
+            return TransparentDesktop.Read(path);
         }
+
+        internal static TransparentConfig LoadSettings() { return TransparentConfig.Parse(ReadSettings()); }
 
         bool requestedServiceStart;
 
@@ -111,17 +113,29 @@ namespace ClaudeGuard
                 {
                     try
                     {
-                        TransparentConfig cfg = LoadSettings();
+                        string source = ReadSettings();
+                        TransparentConfig cfg = TransparentConfig.Parse(source);
                         if (TransparentDesktop.Admin()) throw new InvalidDataException("请以普通用户身份运行 ClaudeGuard。");
                         PostUi(delegate { CodexStatus("检查中…"); });
-                        cfg = updates.Refresh(cfg, token, progress);
+                        progress.Report("核对应用版本、物理网卡、服务和防火墙…");
+                        var elapsed = Stopwatch.StartNew();
+                        var prepared = TransparentSession.TryPrepare(cfg);
+                        token.ThrowIfCancellationRequested();
+                        if (prepared != null && ReadSettings() != source) prepared = null;
+                        if (prepared == null)
+                        {
+                            cfg = updates.Refresh(LoadSettings(), token, progress);
+                            EnsureService(cfg, token).GetAwaiter().GetResult();
+                        }
+                        else requestedServiceStart = false;
+                        GuardLog.Write("Startup local " + (prepared == null ? "refresh" : "verified") +
+                            " elapsedMs=" + elapsed.ElapsedMilliseconds);
                         if (!cfg.ProtectCodex)
                             PostUi(delegate { CodexStatus(cfg.AutoCodex ? "未安装" : "未启用"); });
-                        EnsureService(cfg, token).GetAwaiter().GetResult();
                         token.ThrowIfCancellationRequested();
                         TransparentSession.Run(cfg, false, token, progress, TakeLaunchRequest,
                             () => Interlocked.Exchange(ref codexRequested, 0) != 0,
-                            enabled => PostUi(delegate { if (!token.IsCancellationRequested) SetCodex(enabled); }));
+                            enabled => PostUi(delegate { if (!token.IsCancellationRequested) SetCodex(enabled); }), prepared);
                         if (token.IsCancellationRequested) break;
                         ClearLaunchState();
                         PostUi(delegate { start.Enabled = false; report("后台防护已停止，正在重试…", false); });

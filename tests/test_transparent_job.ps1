@@ -48,7 +48,18 @@ try {
     $capture = $type.GetMethod('Capture', [Reflection.BindingFlags]'NonPublic,Instance')
     1..2 | ForEach-Object { $capture.Invoke($job, @([string]$target)) }
     if (!$active.GetValue($job, $null)) { throw 'Manual launch not captured' }
-    $job.Dispose()
+    # Separate application workspaces can already belong to unrelated Windows jobs.
+    $left = [Activator]::CreateInstance($type, $true)
+    $right = [Activator]::CreateInstance($type, $true)
+    try {
+        $p1=$start.Invoke($left,@([string]$target,'-n 30 127.0.0.1',[string]$root))
+        $p2=$start.Invoke($right,@([string]$target,'-n 30 127.0.0.1',[string]$root))
+        1..3 | ForEach-Object {$capture.Invoke($job,@([string]$target))}
+        if ($p1.HasExited -or $p2.HasExited -or $unrelated.HasExited) {throw 'Capture disturbed live jobs'}
+        $job.Dispose()
+        if (!$p1.WaitForExit(3000) -or !$p2.WaitForExit(3000)) {throw 'Nested jobs escaped shutdown'}
+        Write-Host 'Separate existing Windows job trees captured and closed'
+    } finally { $left.Dispose();$right.Dispose() }
     if (!$manual.WaitForExit(3000) -or $unrelated.HasExited) { throw 'External process isolation failed' }
     Write-Host 'Manual capture, repeated capture and same-name isolation passed'
 } finally {
