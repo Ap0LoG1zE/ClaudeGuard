@@ -17,6 +17,9 @@ namespace ClaudeGuard
             return null;
         }
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool SetProcessDPIAware();
+
         [STAThread]
         public static int Main(string[] args)
         {
@@ -101,6 +104,7 @@ namespace ClaudeGuard
                 eng.Start();
                 while (true) { System.Threading.Thread.Sleep(1000); }
             }
+            SetProcessDPIAware();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);

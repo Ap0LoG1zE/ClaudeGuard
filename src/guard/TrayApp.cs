@@ -30,7 +30,10 @@ namespace ClaudeGuard
         private void ProxyStatus(string text, bool error)
         {
             if (quitting) return;
-            statusItem.Text = text;
+            statusItem.ToolTipText = text;
+            statusItem.AccessibleDescription = text;
+            statusItem.Text = error ? "防护异常" : text == TransparentSession.Ready ? "防护已就绪" :
+                text == TransparentSession.Attached ? "防护中" : "正在检查…";
             icon.Text = "ClaudeGuard · " + (text.Length > 44 ? text.Substring(0, 44) + "…" : text);
             bool ready = !error && text == TransparentSession.Ready;
             bool attached = !error && text == TransparentSession.Attached;
@@ -61,7 +64,7 @@ namespace ClaudeGuard
             statusItem = new ToolStripMenuItem("正在启动 ClaudeGuard...");
             statusItem.Enabled = false;
             menu.Items.Add(statusItem);
-            menu.Items.Add(new ToolStripSeparator());
+            if (!proxyMode) menu.Items.Add(new ToolStripSeparator());
             if (proxyMode) transparent = new TransparentTray(menu, ProxyStatus, ui);
             else
             {
@@ -69,16 +72,22 @@ namespace ClaudeGuard
                 AddItem("查看详细状态", delegate { ShowDetails(); });
             }
             menu.Items.Add(new ToolStripSeparator());
-            AddItem("清理文件后用于上传...", delegate { ChooseFiles(); });
-            AddItem("清理文件夹后用于上传...", delegate { ChooseFolder(); });
-            AddItem("打开安全上传区（cleaned）", delegate { OpenFolder(SanitizerRunner.Cleaned); });
-            AddItem("打开收件箱（拖入自动清理）", delegate { OpenFolder(SanitizerRunner.Inbox); });
-            AddItem("打开隔离区（未安全清理）", delegate { OpenFolder(SanitizerRunner.Quarantine); });
-            menu.Items.Add(new ToolStripSeparator());
-            AddItem("打开运行日志", delegate { OpenLog(); });
+            var tools = new ToolStripMenuItem("上传工具");
+            menu.Items.Add(tools);
+            tools.DropDownItems.Add("清理文件…", null, delegate { ChooseFiles(); });
+            tools.DropDownItems.Add("清理文件夹…", null, delegate { ChooseFolder(); });
+            tools.DropDownItems.Add(new ToolStripSeparator());
+            tools.DropDownItems.Add("打开安全上传区", null, delegate { OpenFolder(SanitizerRunner.Cleaned); });
+            tools.DropDownItems.Add("打开收件箱", null, delegate { OpenFolder(SanitizerRunner.Inbox); });
+            tools.DropDownItems.Add("打开隔离区", null, delegate { OpenFolder(SanitizerRunner.Quarantine); });
+            AddItem("运行日志", delegate { OpenLog(); });
             menu.Items.Add(new ToolStripSeparator());
             AddItem(proxyMode ? "退出 ClaudeGuard" : "退出 ClaudeGuard（保留直连封锁）", delegate { ExitGuard(true); });
-            if (!SystemInformation.HighContrast) new TrayMenuRenderer(menu);
+            if (!SystemInformation.HighContrast)
+            {
+                new TrayMenuRenderer(menu, proxyMode ? statusItem : null);
+                new TrayMenuRenderer((ToolStripDropDownMenu)tools.DropDown, null);
+            }
             icon = new NotifyIcon();
             icon.Icon = iconGray;
             icon.Text = "ClaudeGuard 正在启动";

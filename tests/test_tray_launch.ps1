@@ -159,12 +159,12 @@ try {
 
     $items = @()
     for ($i = 0; $i -lt $menu.Items.Count; $i++) { $items += $menu.Items[$i] }
-    $fileTools = @('清理文件后用于上传...', '清理文件夹后用于上传...', '打开安全上传区（cleaned）', '打开收件箱（拖入自动清理）', '打开隔离区（未安全清理）')
-    $firstFileTool = -1
-    for ($i = 0; $i -lt $items.Count; $i++) {
-        if ($fileTools -ccontains [string]$items[$i].Text) { $firstFileTool = $i; break }
-    }
-    if ($firstFileTool -lt 1) { throw 'File tools entry not found in tray menu' }
+    $firstFileTool = 3
+    $tools = $items[3]
+    if ($tools.Text -cne '上传工具' -or $tools.DropDownItems.Count -ne 6) { throw 'Missing upload submenu' }
+    $entries = @($tools.DropDownItems | Where-Object { $_ -is [Windows.Forms.ToolStripMenuItem] } | ForEach-Object { $_.Text })
+    if (($entries -join '|') -cne '清理文件…|清理文件夹…|打开安全上传区|打开收件箱|打开隔离区') { throw 'Missing file actions' }
+    if ($items.Count -ne 7 -or $items[4].Text -cne '运行日志' -or $items[5] -isnot [Windows.Forms.ToolStripSeparator]) { throw 'Unexpected top-level menu' }
     $prefix = @($items[0..($firstFileTool - 1)])
     $status = $prefix[0]
     if ($status -is [System.Windows.Forms.ToolStripSeparator] -or $status -isnot [System.Windows.Forms.ToolStripMenuItem]) { throw 'First tray item must be the status item' }
@@ -183,7 +183,7 @@ try {
         throw ('Before file tools expected only 启动 Claude Desktop; got: ' + (($actions | ForEach-Object { [string]$_.Text }) -join ', '))
     }
     if ($actions[0].Enabled) { throw '启动 Claude Desktop must stay disabled until ready' }
-    if ($separators -lt 2) { throw ('Expected separators around the tray action; got ' + $separators) }
+    if ($separators -ne 1) { throw ('Expected one separator after the launch action; got ' + $separators) }
     if (@($items | Where-Object { $_ -is [System.Windows.Forms.ToolStripMenuItem] -and [string]$_.Text -ceq '停止' }).Count -ne 0) { throw 'Stop menu must not be present' }
     $exitItems = @($items | Where-Object { $_ -is [System.Windows.Forms.ToolStripMenuItem] -and [string]$_.Text -ceq '退出 ClaudeGuard' })
     if ($exitItems.Count -ne 1 -or -not $exitItems[0].Enabled) { throw 'Normal enabled 退出 ClaudeGuard item must be retained' }
