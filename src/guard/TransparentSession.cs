@@ -68,7 +68,7 @@ namespace ClaudeGuard
 
         TransparentSession(TransparentConfig config) { cfg = config; }
 
-        static string Execute(string exe, string args, int timeout, string nic)
+        internal static string Execute(string exe, string args, int timeout, string nic)
         {
             var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, exe), args) {
                 CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true
@@ -84,6 +84,8 @@ namespace ClaudeGuard
                     p.Kill();
                     throw new InvalidDataException("系统检查超时。");
                 }
+                if (nic != null && (p.ExitCode == 11 || p.ExitCode == 12)) throw new InvalidDataException("无法验证已注册的 Claude Desktop 安装包。");
+                if (nic != null && p.ExitCode == 13) throw new InvalidDataException("Desktop 版本变更，正在重新加载防护。");
                 if (nic != null && p.ExitCode == 2) throw new InvalidDataException("指定的物理网卡未连接。");
                 if (nic != null && p.ExitCode == 5) throw new InvalidDataException("防火墙配置未启用或未使用本地规则，无法保证断网保护。");
                 if (nic != null && p.ExitCode == 6) throw new InvalidDataException("存在旧版临时阻断规则，请先停止旧版守护。");
@@ -97,7 +99,7 @@ namespace ClaudeGuard
         void Inspect()
         {
             // Pass the user-supplied adapter name as data, never as PowerShell code.
-            const string script = @"
+            string script = DesktopUpdate.CheckRegistration(cfg.Desktop) + @"
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 if (@(Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.Name -eq $env:CG_INTERFACE }).Count -ne 1) {exit 2}
@@ -130,6 +132,7 @@ $s.ProcessId
 
         void Monitor(Process engine)
         {
+            if (!File.Exists(cfg.Desktop)) throw new InvalidDataException("Desktop 安装路径已变更，正在重新检查。");
             if (!ServiceRunning() || File.GetLastWriteTimeUtc(policy) != modified)
                 throw new InvalidDataException("服务或规则已变化。");
             if (!NetworkInterface.GetAllNetworkInterfaces().Any(n => n.OperationalStatus == OperationalStatus.Up &&
@@ -240,8 +243,8 @@ $s.ProcessId
         {
             if (cfg.ExpectedExitIP == null) throw new InvalidDataException("请先确认出口地址。");
             if (TransparentDesktop.Admin()) throw new InvalidDataException("请使用普通用户运行。");
-            if (!File.Exists(cfg.Desktop) || !File.Exists(cfg.Core))
-                throw new InvalidDataException("请检查 Desktop 与 Mihomo B 安装路径。");
+            if (!File.Exists(cfg.Desktop)) throw new InvalidDataException("找不到 Claude Desktop 主程序。");
+            if (!File.Exists(cfg.Core)) throw new InvalidDataException("找不到专用 Mihomo B 主程序。");
             var session = new TransparentSession(cfg) { cancel = token, progress = progress, takeLaunchRequest = takeLaunchRequest };
             try
             {

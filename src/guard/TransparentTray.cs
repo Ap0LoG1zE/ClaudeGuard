@@ -31,7 +31,7 @@ namespace ClaudeGuard
             menu.Items.Add(start);
         }
 
-        // Read on every start. The tray never creates, edits or auto-pins settings.
+        // Loading is read-only. Only a verified package upgrade can migrate the Desktop field.
         internal static TransparentConfig LoadSettings()
         {
             string path = Path.Combine(TransparentDesktop.Root, "settings.json");
@@ -81,6 +81,8 @@ namespace ClaudeGuard
         void RunLoop(CancellationTokenSource cts)
         {
             CancellationToken token = cts.Token;
+            var updates = new DesktopUpdate();
+            IProgress<string> progress = new UiProgress(ui, OnProgress);
             try
             {
                 while (!token.IsCancellationRequested)
@@ -89,9 +91,9 @@ namespace ClaudeGuard
                     {
                         TransparentConfig cfg = LoadSettings();
                         if (TransparentDesktop.Admin()) throw new InvalidDataException("请以普通用户身份运行 ClaudeGuard。");
+                        cfg = updates.Refresh(cfg, token, progress);
                         EnsureService(cfg, token).GetAwaiter().GetResult();
                         token.ThrowIfCancellationRequested();
-                        IProgress<string> progress = new UiProgress(ui, OnProgress);
                         TransparentSession.Run(cfg, false, token, progress, TakeLaunchRequest);
                         if (token.IsCancellationRequested) break;
                         ClearLaunchState();
@@ -107,6 +109,7 @@ namespace ClaudeGuard
                     {
                         ClearLaunchState();
                         string message = e.Message;
+                        GuardLog.Write("Protection: " + message);
                         PostUi(delegate { start.Enabled = false; report(message, true); });
                     }
                     catch (Exception)
