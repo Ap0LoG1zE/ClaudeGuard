@@ -55,7 +55,7 @@ namespace ClaudeGuard
             }
             string cfgPath = ArgValue(args, "--config") ?? GuardPaths.DefaultConfig;
             GuardConfig cfg;
-            try { cfg = args.Length == 0 ? new GuardConfig() : GuardConfig.Load(cfgPath); }
+            try { cfg = GuardConfig.Load(cfgPath); }
             catch (Exception ex) { GuardLog.Write("config load error: " + ex.Message); return 2; }
             bool hasUnblock = Array.IndexOf(args, "--unblock") >= 0;
             bool hasDirectUnlock = Array.IndexOf(args, "--unlock-direct-lock") >= 0;
