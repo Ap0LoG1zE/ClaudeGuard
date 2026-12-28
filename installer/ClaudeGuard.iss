@@ -2,8 +2,8 @@
 [Setup]
 AppId=Ap0LoG1zE.ClaudeGuard
 AppName=ClaudeGuard
-AppVersion=0.3.0
-VersionInfoVersion=0.3.0.0
+AppVersion=0.3.1
+VersionInfoVersion=0.3.1.0
 AppPublisher=Ap0LoG1zE
 AppPublisherURL=https://github.com/Ap0LoG1zE/ClaudeGuard
 DefaultDirName={localappdata}\Programs\ClaudeGuard
@@ -19,7 +19,7 @@ OutputBaseFilename=ClaudeGuard-Smoke
 Uninstallable=no
 UsePreviousAppDir=no
 #else
-OutputBaseFilename=ClaudeGuard-0.3.0-win-x64-Setup
+OutputBaseFilename=ClaudeGuard-0.3.1-win-x64-Setup
 #endif
 SetupIconFile=..\assets\claude-white.ico
 UninstallDisplayIcon={app}\ClaudeGuard.exe
@@ -76,7 +76,7 @@ end;
 
 function FreshService: Boolean;
 begin
-  Result := Provisioned;
+  Result := Provisioned and not FileExists(ExpandConstant('{commonpf64}\ProxiFyre\app-config.json'));
 end;
 
 function ServiceReady: Boolean;
@@ -92,13 +92,23 @@ begin
     RegKeyExists(HKLM64, 'SYSTEM\CurrentControlSet\Services\ndisrd');
 end;
 
+// A pre-existing service without configuration might belong to another application.
+function RecoveryAction(HasPolicy, HasMarker, Confirmed: Boolean): Integer;
+begin
+  if HasPolicy then Result := 0
+  else if HasMarker or Confirmed then Result := 1
+  else Result := 2;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
   Missing: Boolean;
+  Recovery: Integer;
   Temp, Bundle, Arguments: String;
 begin
   Result := '';
+  Provisioned := False;
   Temp := ExpandConstant('{tmp}');
   Bundle := Temp + '\ProxiFyre-setup.exe';
   Missing := not RegKeyExists(HKLM64, ServiceKey);
@@ -113,6 +123,25 @@ begin
     Result := '请为便携配置选择独立的 ClaudeGuard 安装目录。';
     exit;
   end;
+  if not Missing then begin
+    Recovery := RecoveryAction(FileExists(ExpandConstant('{commonpf64}\ProxiFyre\app-config.json')),
+      FileExists(ExpandConstant('{app}\ClaudeGuard.initial')), False);
+    if Recovery = 2 then begin
+      if SuppressibleMsgBox('检测到兼容的 ProxiFyre 服务，但没有服务策略。上次安装可能已中断。' + #13#10 +
+          '仅在确认服务专供 ClaudeGuard 使用时选择“是”。首次启动时将申请授权创建策略，不覆盖已有文件。是否继续恢复？',
+          mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) <> IDYES then begin
+        Result := '未确认服务归属，已停止恢复。请核实后用交互安装重试。';
+        exit;
+      end;
+      Recovery := RecoveryAction(False, False, True);
+    end;
+    Provisioned := Recovery = 1;
+  end;
+#ifdef Smoke
+  if (RecoveryAction(True, True, True) <> 0) or (RecoveryAction(True, False, False) <> 0)
+    or (RecoveryAction(False, True, False) <> 1) or (RecoveryAction(False, False, True) <> 1)
+    or (RecoveryAction(False, False, False) <> 2) then RaiseException('Invalid recovery decision');
+#endif
   Downloads.Clear;
   Downloads.Add('https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-amd64-v1-v1.19.36.zip','mihomo.zip',CoreHash);
   if Missing then

@@ -54,6 +54,30 @@ if(!$initial.Contains('Test-Path -LiteralPath $file') -or !$initial.Contains('[I
    $initial.Contains('Stop-Service') -or $initial.Contains('REPLACE_LOCALLY') -or
    $initial.IndexOf('New-NetFirewallRule') -lt 0 -or $initial.IndexOf('New-NetFirewallRule') -gt $initial.IndexOf('[IO.File]::Move')){throw 'Unsafe provisioning'}
 $json=$rules.Invoke($null,@($cfg))
+$bytes=[Text.Encoding]::UTF8.GetBytes($json)
+$scriptText=$update.GetMethod('RecoveryScript',$static).Invoke($null,@($cfg,$bytes))
+$parseErrors=$null
+$null=[Management.Automation.Language.Parser]::ParseInput($scriptText,[ref]$null,[ref]$parseErrors)
+if($parseErrors -or $scriptText -match 'Stop-Service|WriteAllBytes|New-NetFirewallRule|REPLACE_LOCALLY' -or
+    !$scriptText.Contains('Get-FileHash') -or !$scriptText.Contains('Start-Service ProxiFyreService') -or
+    !$scriptText.Contains('WaitForStatus') -or [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($scriptText)).Length -gt 30800){throw 'Unsafe recovery script'}
+$finish=$update.GetMethod('FinishRecovery',$static)
+$tempRoot=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+$null=[IO.Directory]::CreateDirectory($tempRoot)
+$file=Join-Path $tempRoot 'policy.json'
+$marker=Join-Path $tempRoot 'ClaudeGuard.initial'
+try {
+    [IO.File]::WriteAllText($marker,'')
+    [IO.File]::WriteAllText($file,'{}')
+    try {$finish.Invoke($null,@([string]$file,[string]$marker,$bytes));throw 'Changed policy accepted'}
+    catch {if($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]){throw}}
+    if(!(Test-Path $marker) -or [IO.File]::ReadAllText($file) -ne '{}'){throw 'Foreign policy or marker changed'}
+    [IO.File]::WriteAllBytes($file,$bytes)
+    $finish.Invoke($null,@([string]$file,[string]$marker,$bytes))
+    if((Test-Path $marker) -or [IO.File]::ReadAllText($file) -ne $json){throw 'Recovery commit failed'}
+} finally {
+    [IO.File]::Delete($file);[IO.File]::Delete($marker);[IO.Directory]::Delete($tempRoot)
+}
 function Test-OwnedPolicy([string]$text) {
     $policy=$strict.Invoke($null,@($text))
     $update.GetMethod('Owned',$static).Invoke($null,@($cfg,$policy))

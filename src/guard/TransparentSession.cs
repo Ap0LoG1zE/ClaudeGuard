@@ -27,6 +27,7 @@ namespace ClaudeGuard
         Func<bool> takeLaunchRequest, takeCodex;
         Action<bool> codexAvailable;
         int servicePid;
+        FirewallWatch firewallWatch;
 
         // A normal user can query SCM even when the LocalSystem process denies SYNCHRONIZE.
         [DllImport("advapi32.dll", CharSet=CharSet.Unicode)]
@@ -136,6 +137,7 @@ $s.ProcessId
 
         void Monitor(Process engine)
         {
+            if (firewallWatch != null) firewallWatch.EnsureHealthy();
             if (!File.Exists(cfg.Desktop) || cfg.ExtraPaths.Any(p => !File.Exists(p))) throw new InvalidDataException("Desktop 安装路径已变更，正在重新检查。");
             if (!ServiceRunning() || File.GetLastWriteTimeUtc(policy) != modified)
                 throw new InvalidDataException("服务或规则已变化。");
@@ -148,13 +150,16 @@ $s.ProcessId
 
         void ExitIP()
         {
+            if (firewallWatch != null) firewallWatch.EnsureHealthy();
             string args = "-q --silent --fail --max-time 8 --proxy socks5h://127.0.0.1:" + cfg.Port + " ";
             DateTimeOffset before = DateTimeOffset.UtcNow;
             string response = Execute("curl.exe",args + "--include https://api.ipify.org",11000,null);
             string ip = TransparentEnvironment.ReadTimedResponse(response,before,DateTimeOffset.UtcNow);
             string observed = TransparentConfig.CheckExpectedExitIP(ip);
             if (observed != cfg.ExpectedExitIP) throw new InvalidDataException("实际出口与预期不一致。");
+            if (firewallWatch != null) firewallWatch.EnsureHealthy();
             TransparentEnvironment.VerifyRegion(observed, url => Execute("curl.exe",args + url,11000,null));
+            if (firewallWatch != null) firewallWatch.EnsureHealthy();
             TransparentEnvironment.CheckLocal(cfg.InterfaceName);
         }
 
@@ -201,6 +206,7 @@ $s.ProcessId
                         if (takeCodex != null && takeCodex() && !codex.Active)
                         {
                             cancel.ThrowIfCancellationRequested();
+                            firewallWatch.EnsureHealthy();
                             string gui = cfg.ExtraPaths[0];
                             using (codex.StartWithProxy(gui, "--proxy-server=http://127.0.0.1:" + cfg.Port,
                                 Path.GetDirectoryName(gui), cfg.Port)) { }
@@ -213,6 +219,7 @@ $s.ProcessId
                     if (takeLaunchRequest != null && takeLaunchRequest() && !job.Active)
                     {
                         cancel.ThrowIfCancellationRequested();
+                        firewallWatch.EnsureHealthy();
                         using (job.StartWithProxy(cfg.Desktop, "--proxy-server=socks5://127.0.0.1:" + cfg.Port,
                             Path.GetDirectoryName(cfg.Desktop), cfg.ProtectClaudeCode ? cfg.Port : 0)) { }
                         previous = null;
@@ -227,6 +234,7 @@ $s.ProcessId
 
         void StartCore(bool checkOnly)
         {
+            if (firewallWatch != null) firewallWatch.EnsureHealthy();
             var dir = Path.Combine(TransparentDesktop.Root, Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             string file = Path.Combine(dir, "config.yaml");
@@ -242,7 +250,10 @@ $s.ProcessId
                 using (var engine = job.Start(cfg.Core, args, dir))
                 {
                     for (int i = 0; i < 60 && !engine.HasExited && !TransparentPorts.Owned(engine.Id, cfg.Port); i++)
+                    {
+                        if (firewallWatch != null) firewallWatch.EnsureHealthy();
                         Thread.Sleep(150);
+                    }
                     Monitor(engine);
                     File.Delete(file);
                     Stage("正在核对出口、时钟、时区和浏览器环境…");
@@ -278,8 +289,13 @@ $s.ProcessId
             {
                 session.Stage("检查物理网卡、防火墙和 ProxiFyre 服务…");
                 session.Inspect();
-                session.Stage("正在启动独立 Mihomo 并核对监听端口…");
-                session.StartCore(checkOnly);
+                using (var watch = new FirewallWatch(cfg))
+                {
+                    session.firewallWatch = watch;
+                    watch.Start();
+                    session.Stage("正在启动独立 Mihomo 并核对监听端口…");
+                    session.StartCore(checkOnly);
+                }
             }
             catch (InvalidDataException) { throw; }
             catch (OperationCanceledException) { throw; }

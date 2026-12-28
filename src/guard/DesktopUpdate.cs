@@ -154,8 +154,45 @@ try {
     [IO.File]::Move($tmp,$file)
 } finally { [IO.File]::Delete($tmp) }
 Start-Service ProxiFyreService
+(Get-Service ProxiFyreService).WaitForStatus('Running',[TimeSpan]::FromSeconds(15))
 exit 0
 ";
+        }
+
+        // Recovery never writes or replaces app-config.json. It only proves that
+        // the interrupted initialization is still byte-for-byte the same file,
+        // then starts the dedicated service; locks are checked by the caller.
+        internal static string RecoveryScript(TransparentConfig cfg, byte[] existingPolicy)
+        {
+            if (!IsManaged(cfg.Desktop)) throw new InvalidDataException("Desktop 安装位置不受支持。");
+            if (existingPolicy == null || existingPolicy.Length == 0) throw new InvalidDataException("缺少待恢复的专用代理规则。");
+            string hash;
+            using (var sha = SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(existingPolicy)).Replace("-", "");
+            return CheckRegistration(cfg.Desktop) + CodexPackage.Check(cfg) + "$expected='" + hash + "'\r\n" + CheckService + @"
+if ((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint) {exit 15}
+$svc=Get-Service ProxiFyreService
+if ($svc.Status -eq 'StartPending') { $svc.WaitForStatus('Running',[TimeSpan]::FromSeconds(15)); $svc.Refresh() }
+if ($svc.Status -eq 'Stopped') {
+    Start-Service ProxiFyreService
+    $svc.WaitForStatus('Running',[TimeSpan]::FromSeconds(15))
+}
+if ($svc.Status -ne 'Running') {exit 20}
+exit 0
+";
+        }
+
+        internal static void FinishRecovery(string policy, string marker, byte[] verified)
+        {
+            if (!SameBytes(File.ReadAllBytes(policy), verified))
+                throw new InvalidDataException("恢复期间专用代理规则已变化，未清理初始化标记。");
+            File.Delete(marker);
+        }
+
+        static bool SameBytes(byte[] left, byte[] right)
+        {
+            if (left == null || right == null || left.Length != right.Length) return false;
+            for (int i = 0; i < left.Length; i++) if (left[i] != right[i]) return false;
+            return true;
         }
 
         internal static string Script(TransparentConfig cfg, byte[] original)
@@ -304,22 +341,35 @@ exit 0
             var next = TransparentConfig.Parse(rewritten);
             CodexPackage.Discover(next);
             string policy = Path.Combine(Programs, "ProxiFyre", "app-config.json");
+            string rules = TransparentDesktop.Rules(next);
+            object desired = StrictJson.Parse(rules);
             token.ThrowIfCancellationRequested();
             progress.Report("正在核对 Windows 常驻防火墙规则…");
             // Only an installer-provisioned dedicated service may receive its first policy.
             string marker = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ClaudeGuard.initial");
-            if (!File.Exists(policy) && File.Exists(marker) && GuardPaths.PortableRuntime != null)
+            bool initializationPending = File.Exists(marker) && GuardPaths.PortableRuntime != null;
+            if (initializationPending && !File.Exists(policy))
             {
-                string identity = TransparentDesktop.Rules(next);
+                string identity = rules;
                 if (attempted == identity) throw new InvalidDataException("初始化未完成，请检查专用服务并重启 Guard。");
                 attempted = identity;
                 progress.Report("首次配置专用服务和常驻封锁…");
-                Elevate(InitialScript(next));
-                VerifyLocks(next);
-                if (!TransparentDesktop.Equal(StrictJson.Parse(TransparentDesktop.Read(policy)), StrictJson.Parse(identity)))
-                    throw new InvalidDataException("初始化规则复核失败。");
-                File.Delete(marker);
-                attempted = null;
+                try
+                {
+                    Elevate(InitialScript(next));
+                    VerifyLocks(next);
+                    if (!TransparentDesktop.Equal(StrictJson.Parse(TransparentDesktop.Read(policy)), desired))
+                        throw new InvalidDataException("初始化规则复核失败。");
+                    File.Delete(marker);
+                    initializationPending = false;
+                    attempted = null;
+                }
+                catch
+                {
+                    // Once Move has happened the next pass must enter recovery, not repeat fresh provisioning.
+                    if (File.Exists(policy)) attempted = null;
+                    throw;
+                }
             }
             byte[] original;
             object actual;
@@ -335,8 +385,6 @@ exit 0
                 EnsureLocks(next, token, progress);
                 throw new InvalidDataException("已核对常驻封锁，无法读取专用代理规则。");
             }
-            string rules = TransparentDesktop.Rules(next);
-            object desired = StrictJson.Parse(rules);
             // Resume a completed system migration if Guard was interrupted before local commit.
             if (!TransparentDesktop.Equal(actual, desired))
             {
@@ -351,19 +399,51 @@ exit 0
             }
             else
             {
-                EnsureLocks(next, token, progress);
+                if (initializationPending)
+                    RecoverInitialization(next, original, rules, policy, marker, token, progress);
+                else EnsureLocks(next, token, progress);
                 if (!changed && TransparentDesktop.Read(settings) == source) return next;
             }
             token.ThrowIfCancellationRequested();
             if (!TransparentDesktop.Equal(StrictJson.Parse(TransparentDesktop.Read(policy)), desired))
                 throw new InvalidDataException("新版代理规则复核失败。");
             token.ThrowIfCancellationRequested();
+            if (initializationPending && File.Exists(marker)) File.Delete(marker);
             Save(Path.Combine(TransparentDesktop.Root,"app-config.json"), rules, null);
             if (changed) Save(settings, rewritten, source);
             else if (TransparentDesktop.Read(settings) != source) throw new InvalidDataException("设置已变化，正在重读。");
             attempted = null;
             GuardLog.Write("Desktop update: rules verified, local configuration committed.");
             return next;
+        }
+
+        void RecoverInitialization(TransparentConfig next, byte[] interrupted, string identity, string policy, string marker,
+            CancellationToken token, IProgress<string> progress)
+        {
+            if (attempted == identity) throw new InvalidDataException("初始化恢复未完成，请检查专用服务并重启 Guard。");
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                progress.Report("正在恢复首次配置并核实常驻封锁…");
+                // Read-only when complete; a missing lock may only be added, never removed or overwritten.
+                EnsureLocks(next, token, progress);
+                token.ThrowIfCancellationRequested();
+                attempted = identity;
+                progress.Report("正在启动专用服务并恢复首次初始化…");
+                Elevate(RecoveryScript(next, interrupted));
+                token.ThrowIfCancellationRequested();
+                VerifyLocks(next);
+                // Check the policy and locks again after the service started, immediately before consuming the marker.
+                FinishRecovery(policy, marker, interrupted);
+                attempted = null;
+                GuardLog.Write("Initial provisioning recovered: policy unchanged and persistent locks verified.");
+            }
+            catch
+            {
+                // Keep the identity pinned after a failed recovery; a fresh Guard process may retry.
+                attempted = identity;
+                throw;
+            }
         }
     }
 }

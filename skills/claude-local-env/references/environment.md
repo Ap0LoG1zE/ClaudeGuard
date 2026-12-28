@@ -27,7 +27,7 @@ w32tm /query /status
 ## 二、Edge 显示语言和网页首选语言
 
 1. 在目标 Edge 的 `edge://version` 确认个人资料路径，记录 `edge://policy` 中已有规则和来源。正常退出 Edge，确认后台进程已结束。在用户私有目录备份 User Data 下的 Local State 和对应配置文件的 Preferences。不要上传备份或输出完整内容。若组织已设置策略，不覆盖。
-2. 首选用 `edge://settings/languages` 添加目标语言、移到首位，选择以该语言显示 Edge 并重启。核对界面、网页首选语言顺序和实际请求头。当前 Guard 静态读取 Local State 的 intl.app_locale；缺失时回退到 Windows UI 语言。网页语言读取当前用户 DefinePreferredLanguages，缺失时回退到区域格式。
+2. 首选用 `edge://settings/languages` 添加目标语言、移到首位，选择以该语言显示 Edge 并重启。核对界面、网页首选语言顺序和实际请求头。记录完整的 navigator.languages，排在首位之后的语言也可能计分。另见[网页实测清单](fuckclaude-checklist.md)。当前 Guard 静态读取 Local State 的 intl.app_locale；缺失时回退到 Windows UI 语言。网页语言读取当前用户 DefinePreferredLanguages，缺失时回退到区域格式。
 3. 如果用户明确要求用策略固定语言，先记录下列两个值是否存在、类型和原值。将 $expectedLocale 设为确认后的语言标记。$preferred 是用户同意的有序语言列表，例如 en-US,en。策略会限制手动调整，微软账号登录的个人资料可能不应用网页语言策略。[显示语言策略](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/ApplicationLocaleValue) · [网页语言策略](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/DefinePreferredLanguages)
 
 ```powershell
@@ -57,7 +57,7 @@ New-ItemProperty -Path $key -Name DefinePreferredLanguages -PropertyType String 
 }
 ```
 
-这是旧版 Guard 检查的偏好，具体 Edge 版本可能忽略或覆盖。0.3.0 静态检查固定读 Default，实际使用 Profile 1 等其他目录时须分别报告，不能为了让检查通过去改未授权的配置文件。重启后按实际路径复读。
+这是旧版 Guard 检查的偏好，具体 Edge 版本可能忽略或覆盖。0.3.1 静态检查固定读 Default，实际使用 Profile 1 等其他目录时须分别报告，不能为了让检查通过去改未授权的配置文件。重启后按实际路径复读。
 
 ```powershell
 $ud = Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data'

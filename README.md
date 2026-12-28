@@ -1,14 +1,14 @@
-# ClaudeGuard 0.3.0
+# ClaudeGuard 0.3.1
 
 Windows 托盘工具，为 Claude Desktop 提供专用代理、按程序生效的常驻出站封锁和启动前环境检查。也支持 Codex、Claude Code 和上传文件元数据清理。
 
-**[下载 Windows x64 安装包](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.0/ClaudeGuard-0.3.0-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.3.0) · [环境配置 Skill](skills/claude-local-env/SKILL.md) · [Ubuntu 版](ubuntu/README.md)
+**[下载 Windows x64 安装包](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.1/ClaudeGuard-0.3.1-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.3.1) · [环境配置 Skill](skills/claude-local-env/SKILL.md) · [Ubuntu 版](ubuntu/README.md)
 
 ## 安装
 
 需要 Windows 10/11 x64、.NET Framework 4.7.2 或更高版本，以及当前用户安装的正式版 Claude Desktop x64。请先保存工作，退出旧版 Guard、Claude 和 Codex。首次启用防护可能中断已运行的会话。
 
-1. 下载并运行 `ClaudeGuard-0.3.0-win-x64-Setup.exe`。安装包和 Guard 均未签名，请从本仓库下载并比对发布页的 SHA-256。
+1. 下载并运行 `ClaudeGuard-0.3.1-win-x64-Setup.exe`。安装包和 Guard 均未签名，请从本仓库下载并比对发布页的 SHA-256。
 2. 选择当前用户可写且其他普通用户不能修改的本地目录。安装程序会联网从上游下载并校验代理组件。确认系统提示后，按需安装专用服务和驱动。若系统要求重启，请重启后再继续。
 3. 打开安装目录的 `runtime`，按下节配置两个 JSON 文件。安装结束不会自动打开 Guard、Claude 或 Codex。
 4. 用普通用户双击 **ClaudeGuard.exe**。等待 Windows 通知防护就绪，再右键托盘图标启动 Claude Desktop 或 Codex。
@@ -45,6 +45,8 @@ Windows 托盘工具，为 Claude Desktop 提供专用代理、按程序生效�
 
 需要调整系统和浏览器时，参照 [Windows 时区、校时、Edge 语言和 WebRTC 设置与回滚](skills/claude-local-env/references/environment.md)。安装包不会自动修改这些设置。
 
+Guard 沿用原有静态检查。中文字体和 Emoji 无需清零，只有这两项分别贡献 14 分和 1 分时，总计 15 分仍为低风险。[网页实测清单](skills/claude-local-env/references/fuckclaude-checklist.md) 单独列出第三方检测项，不增加启动条件。
+
 ## 日常使用
 
 - **打开 Guard** 会核对应用版本、Windows 防火墙和专用服务，启动独立代理并检查实际出口。首次写入或更新规则时可能请求管理员授权。未通过检查时托盘会显示原因。
@@ -60,13 +62,17 @@ Windows 托盘工具，为 Claude Desktop 提供专用代理、按程序生效�
 .\skills\claude-local-env\scripts\audit-claude.ps1 -Exe .\ClaudeGuard.exe
 ```
 
+运行期间，独立监视器每轮检查后等待 250 毫秒，再核对已知封锁的状态、路径和范围。检测到缺失、禁用或查询异常时，Guard 会在监控循环中停止受管会话。连续 2.5 秒没有成功结果也会触发停止。约 30 秒一次的完整审计仍负责核对新增文件和其他策略条件。以上是检查间隔，无法保证在规则失效后立即阻止所有流量。
+
 确认当前 Claude 目录里的全部 EXE 都匹配，且 `audit-locks` 返回 0。「未选择」的程序没有通过这次审计。应用升级后请先让 Guard 同步新路径再启动客户端，旧路径的封锁无法覆盖新路径。
 
 防火墙按程序完整路径限制直连，不对全机浏览器封锁域名。进程接管约每 350 毫秒检查一次。规则审计不能证明每条连接都经过指定代理。其他本机代理、系统服务代发和升级期间的新路径仍需单独验证。详见[代理正常、故障和恢复测试](docs/WINDOWS_TRANSPARENT.md)。
 
 ## 更新和卸载
 
-重新运行安装包并选择原便携目录。已有 `settings.json` 和 `config.json` 不会被覆盖。旧版如果使用 `%LOCALAPPDATA%\ClaudeGuard`，请先备份，再把个人设置迁到新目录，并核对核心和清理器路径。不要把节点凭据提交到 Git。
+安装中断时，重新运行安装包并选择原目录。若提示已存在无策略的 ProxiFyre 服务，请先确认它专供 Guard 使用。拒绝确认会停止恢复。策略已写入但首次启动未完成时，Guard 会复核内容、封锁和服务状态。若授权被拒绝，请先排查并重启 Guard。
+
+升级时重新运行安装包并选择原便携目录。已有 `settings.json` 和 `config.json` 不会被覆盖。旧版如果使用 `%LOCALAPPDATA%\ClaudeGuard`，请先备份，再把个人设置迁到新目录，并核对核心和清理器路径。不要把节点凭据提交到 Git。
 
 从 Windows「已安装的应用」卸载 Guard 会保留用户数据、常驻防火墙封锁和系统级依赖。**卸载后目标应用仍可能无法直连。** 如需恢复，请先核对每条规则的程序路径及服务归属，再按[卸载说明](docs/WINDOWS_TRANSPARENT.md)处理。
 
