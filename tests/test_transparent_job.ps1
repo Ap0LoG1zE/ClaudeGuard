@@ -33,3 +33,30 @@ try {
     if ($udp) { $udp.Close() }
 }
 Write-Host 'TCP and UDP owner checks passed'
+
+# Both programs have the same basename. Only the exact configured image is eligible.
+$root = Join-Path $env:TEMP ([guid]::NewGuid().ToString('N'))
+$other = Join-Path $root 'other'
+$null = New-Item -ItemType Directory -Path $other -Force
+$target = Join-Path $root 'CGAttachTest.exe'
+$control = Join-Path $other 'CGAttachTest.exe'
+$job = [Activator]::CreateInstance($type, $true)
+try {
+    foreach ($file in $target,$control) { Copy-Item "$env:SystemRoot\System32\ping.exe" $file }
+    $unrelated = Start-Process $control '-n 30 127.0.0.1' -PassThru -WindowStyle Hidden
+    $manual = Start-Process $target '-n 30 127.0.0.1' -PassThru -WindowStyle Hidden
+    $capture = $type.GetMethod('Capture', [Reflection.BindingFlags]'NonPublic,Instance')
+    1..2 | ForEach-Object { $capture.Invoke($job, @([string]$target)) }
+    if (!$active.GetValue($job, $null)) { throw 'Manual launch not captured' }
+    $job.Dispose()
+    if (!$manual.WaitForExit(3000) -or $unrelated.HasExited) { throw 'External process isolation failed' }
+    Write-Host 'Manual capture, repeated capture and same-name isolation passed'
+} finally {
+    $job.Dispose()
+    foreach ($p in $manual,$unrelated) {
+        if ($p -and !$p.HasExited) { $p.Kill(); $null = $p.WaitForExit(3000) }
+    }
+    Remove-Item -LiteralPath $target,$control -Force -ErrorAction SilentlyContinue
+    [IO.Directory]::Delete($other)
+    [IO.Directory]::Delete($root)
+}

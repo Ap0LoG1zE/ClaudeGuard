@@ -11,6 +11,32 @@ namespace ClaudeGuard
     // Only echoes a random challenge sent to a documentation address. Never relays data.
     internal static class TransparentProbe
     {
+        // Offline integration fixture. The service rule points only at CGProbe.exe.
+        static int Main(string[] args)
+        {
+            try
+            {
+                string dir = AppDomain.CurrentDomain.BaseDirectory;
+                if (args.Length == 2 && args[0] == "serve")
+                {
+                    Verify(Path.Combine(dir, "CGProbe.exe"), Int32.Parse(args[1]));
+                    return 0;
+                }
+                if (args.Length == 3 && args[0] == "request")
+                {
+                    if (File.Exists(Path.Combine(dir, "child-mode")))
+                    {
+                        using (var child = Process.Start(new ProcessStartInfo(Path.Combine(dir,"CGLeaf.exe"),
+                            "leaf " + args[1] + " " + args[2]) {UseShellExecute=false}))
+                            return child.WaitForExit(10000) ? child.ExitCode : 1;
+                    }
+                }
+                if (args.Length != 3 || (args[0] != "leaf" && args[0] != "request")) return 2;
+                return Client(Int32.Parse(args[1]), Convert.FromBase64String(args[2]));
+            }
+            catch { return 1; }
+        }
+
         const string TestHost = "192.0.2.17";
         static byte[] Read(Stream s, int size)
         {
@@ -96,7 +122,7 @@ namespace ClaudeGuard
             {
                 listener.Start();
                 using (var job = new TransparentJob())
-                using (var child = job.Start(gate, "--cg-probe \"" + TransparentDesktop.Self + "\" " + dest + " " + Convert.ToBase64String(nonce), Path.GetDirectoryName(gate)))
+                using (var child = job.Start(gate, "request " + dest + " " + Convert.ToBase64String(nonce), Path.GetDirectoryName(gate)))
                 {
                     var timer = Stopwatch.StartNew();
                     for (int i = 0; i < 2; i++)

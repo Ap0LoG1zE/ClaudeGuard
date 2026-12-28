@@ -2,7 +2,7 @@
 
 > **Windows 实验功能**　[透明代理配置与测试](docs/WINDOWS_TRANSPARENT.md) · [配置示例](docs/transparent.example.json)
 >
-> 无参数启动 `bin\ClaudeGuard.exe` 后，托盘自动开始受管专用代理启动流程：读取 `%LOCALAPPDATA%\ClaudeGuard\Transparent\settings.json` 并执行预检（含现有环境检查）；仅在检查全部通过后才显示 Windows 确认框，选“暂不启动”或关闭会停止待启动的专用代理且不启动 Desktop，选“启动 Claude”会复检后再启动 Claude Desktop。已有会话进行中不会重复启动；空闲时再次双击可重试。托盘“停止”可取消预检、确认或会话。手动 `--transparent check` 只做独立进程检查，从不打开 Desktop；旧版 TUN 守护仍使用 `--tray`。请直接编辑 `settings.json`。
+> 双击 `bin\ClaudeGuard.exe`，后台防护会持续到退出托盘。环境与代理检查通过后，Windows 会通知你可以启动 Claude Desktop。托盘可直接启动 Claude，也可以用带本机代理参数的原版快捷方式手动打开。关闭 Claude 后代理继续运行。请在 `%LOCALAPPDATA%\ClaudeGuard\Transparent\settings.json` 中配置专用代理。下文的 `--tray` 和 `--start-stack` 属于旧版 TUN 模式。
 
 > **Ubuntu 用户** 请查看 [Ubuntu 安装、专属节点与防护范围](ubuntu/README.md)。下文是 Windows 版说明。
 

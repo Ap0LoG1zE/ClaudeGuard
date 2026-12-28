@@ -548,7 +548,7 @@ try {
         }
     }
 
-    Run 'prepare creates only local gate and rules, check rejects missing core' {
+    Run 'prepare creates only app-config.json rules, check rejects missing core' {
         $dir = New-CaseDir
         $c = Base-Config
         $c.desktop = Join-Path $dir 'Claude.exe'
@@ -558,15 +558,22 @@ try {
         $result = Invoke-Cli 'prepare' $path (Join-Path $dir 'prepare.txt')
         if ($result.ExitCode -ne 0) { throw 'prepare failed' }
         $folder = Join-Path $env:LOCALAPPDATA 'ClaudeGuard\Transparent'
-        $gate = Join-Path $folder 'DesktopGate.exe'
-        if ((Get-FileHash $gate).Hash -ne (Get-FileHash $exe).Hash) { throw 'gate does not match executable' }
+        $entries = @(Get-ChildItem -LiteralPath $folder -Force | Sort-Object Name)
+        if ($entries.Count -ne 1 -or $entries[0].PSIsContainer -or $entries[0].Name -cne 'app-config.json') {
+            throw ('prepare must generate only app-config.json; got: ' + (($entries | ForEach-Object { $_.Name }) -join ', '))
+        }
+        if (Test-Path -LiteralPath (Join-Path $folder 'DesktopGate.exe')) { throw 'DesktopGate.exe must not be generated or copied' }
         $json = [IO.File]::ReadAllText((Join-Path $folder 'app-config.json'))
+        if ($json.IndexOf('DesktopGate', [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { throw 'DesktopGate must not appear in rules' }
         Assert-NoLeak $json $result
         $rules = ConvertFrom-Json $json
-        $proxy = $rules.proxies[0]
-        if ($rules.proxies.Count -ne 1 -or $proxy.appNames.Count -ne 2 -or
-            $proxy.appNames[0] -ne $c.desktop -or $proxy.appNames[1] -ne $gate -or
-            !$proxy.includeChildren -or $proxy.socks5ProxyEndpoint -ne '127.0.0.1:19981') { throw 'unexpected rules' }
+        $proxies = @($rules.proxies)
+        if ($proxies.Count -ne 1) { throw 'expected exactly one proxy rule' }
+        $proxy = $proxies[0]
+        $names = @($proxy.appNames)
+        if ($names.Count -ne 1 -or [string]$names[0] -cne [string]$c.desktop) { throw 'expected exactly one appNames entry equal to desktop' }
+        if ($proxy.includeChildren -isnot [bool] -or -not $proxy.includeChildren) { throw 'includeChildren must be true' }
+        if ([string]$proxy.socks5ProxyEndpoint -cne '127.0.0.1:19981') { throw 'unexpected proxy endpoint' }
         foreach ($action in 'check','start') {
             $r = Invoke-Cli $action $path (Join-Path $dir "$action.txt")
             if ($r.ExitCode -ne 2) { throw 'missing core not rejected' }

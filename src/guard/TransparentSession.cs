@@ -13,7 +13,8 @@ namespace ClaudeGuard
     internal sealed class TransparentSession
     {
         readonly TransparentConfig cfg;
-        internal const string Ready = "Desktop 已启动，正在监测服务、监听端口和代理出口。";
+        internal const string Ready = "防护已就绪，现在可以启动 Claude Desktop。";
+        internal const string Attached = "已接管 Claude Desktop，防护运行中。";
         CancellationToken cancel;
         IProgress<string> progress;
         void Stage(string text)
@@ -23,7 +24,7 @@ namespace ClaudeGuard
         }
 
 
-        Func<CancellationToken, Task<bool>> confirm;
+        Func<bool> takeLaunchRequest;
         int servicePid;
 
         // A normal user can query SCM even when the LocalSystem process denies SYNCHRONIZE.
@@ -150,27 +151,6 @@ $s.ProcessId
             TransparentEnvironment.CheckLocal();
         }
 
-        bool Approved(Process engine)
-        {
-            if (confirm == null) return true; // Explicit command-line start only.
-            Stage("检查通过，等待确认启动 Claude Desktop");
-            using (var pending = CancellationTokenSource.CreateLinkedTokenSource(cancel))
-            {
-                try
-                {
-                    var result = confirm(pending.Token);
-                    while (!result.IsCompleted)
-                    {
-                        cancel.ThrowIfCancellationRequested();
-                        Monitor(engine);
-                        cancel.WaitHandle.WaitOne(250);
-                    }
-                    return result.GetAwaiter().GetResult();
-                }
-                finally { pending.Cancel(); }
-            }
-        }
-
         void Recheck()
         {
             // A fresh snapshot must not replace the session's pinned service identity or policy.
@@ -181,20 +161,17 @@ $s.ProcessId
             ExitIP();
         }
 
-        void Launch(Process engine)
+        void Supervise(Process engine)
         {
             using (var job = new TransparentJob())
-            using (var app = job.Start(TransparentDesktop.Gate, "--cg-desktop \"" + cfg.Desktop + "\" " +
-                cfg.Port + " launch", Path.GetDirectoryName(cfg.Desktop)))
             {
-                Thread.Sleep(700);
-                if (!job.Active) throw new InvalidDataException("Desktop 启动后立即退出。");
-                Stage(Ready);
                 var timer = Stopwatch.StartNew();
                 Task check = null;
-                while (job.Active)
+                bool? previous = null;
+                while (true)
                 {
                     cancel.ThrowIfCancellationRequested();
+                    Monitor(engine);
                     if (check != null && check.IsCompleted)
                     {
                         check.GetAwaiter().GetResult();
@@ -203,8 +180,18 @@ $s.ProcessId
                     }
                     if (check == null && timer.Elapsed.TotalSeconds >= 30)
                         check = Task.Run((Action)Recheck);
-                    Monitor(engine);
-                    cancel.WaitHandle.WaitOne(500);
+                    job.Capture(cfg.Desktop);
+                    if (takeLaunchRequest != null && takeLaunchRequest() && !job.Active)
+                    {
+                        cancel.ThrowIfCancellationRequested();
+                        using (job.Start(cfg.Desktop, "--proxy-server=socks5://127.0.0.1:" + cfg.Port,
+                            Path.GetDirectoryName(cfg.Desktop))) { }
+                        previous = null;
+                    }
+                    bool active = job.Active;
+                    if (previous != active) Stage(active ? Attached : Ready);
+                    previous = active;
+                    cancel.WaitHandle.WaitOne(350);
                 }
             }
         }
@@ -233,15 +220,7 @@ $s.ProcessId
                     ExitIP();
                     Monitor(engine);
                     cancel.ThrowIfCancellationRequested();
-                    if (!checkOnly)
-                    {
-                        if (!Approved(engine)) return;
-                        Stage("正在复核代理和环境…");
-                        Recheck();
-                        Monitor(engine);
-                        cancel.ThrowIfCancellationRequested();
-                        Launch(engine);
-                    }
+                    if (!checkOnly) Supervise(engine);
                 }
             }
             finally
@@ -257,34 +236,19 @@ $s.ProcessId
             }
         }
 
-        internal static void Run(TransparentConfig cfg, bool checkOnly, CancellationToken token = default(CancellationToken), IProgress<string> progress = null, Func<CancellationToken, Task<bool>> confirm = null)
+        internal static void Run(TransparentConfig cfg, bool checkOnly, CancellationToken token = default(CancellationToken), IProgress<string> progress = null, Func<bool> takeLaunchRequest = null)
         {
             if (cfg.ExpectedExitIP == null) throw new InvalidDataException("请先确认出口地址。");
             if (TransparentDesktop.Admin()) throw new InvalidDataException("请使用普通用户运行。");
-            if (!File.Exists(TransparentDesktop.Gate))
-                throw new InvalidDataException("请先执行 prepare。");
             if (!File.Exists(cfg.Desktop) || !File.Exists(cfg.Core))
                 throw new InvalidDataException("请检查 Desktop 与 Mihomo B 安装路径。");
-            if (Process.GetProcessesByName("Claude").Length != 0 ||
-                Process.GetProcessesByName("ClaudeGuard").Length > 1 ||
-                Process.GetProcessesByName("DesktopGate").Length != 0)
-                throw new InvalidDataException("请先退出已有 Desktop 和 Guard 会话。");
-            var session = new TransparentSession(cfg) { cancel = token, progress = progress, confirm = confirm };
+            var session = new TransparentSession(cfg) { cancel = token, progress = progress, takeLaunchRequest = takeLaunchRequest };
             try
             {
-                using (var gate = File.OpenRead(TransparentDesktop.Gate))
-                {
-                    if (gate.Length != new FileInfo(TransparentDesktop.Self).Length ||
-                        !File.ReadAllBytes(TransparentDesktop.Gate).SequenceEqual(File.ReadAllBytes(TransparentDesktop.Self)))
-                        throw new InvalidDataException("请重新执行 prepare。");
-                    session.Stage("检查物理网卡、防火墙和 ProxiFyre 服务…");
-                    session.Inspect();
-
-                    session.Stage("正在探测 DesktopGate 子进程 TCP / UDP…");
-                    TransparentProbe.Verify(TransparentDesktop.Gate, cfg.Port);
-                    session.Stage("正在启动独立 Mihomo 并核对监听端口…");
-                    session.StartCore(checkOnly);
-                }
+                session.Stage("检查物理网卡、防火墙和 ProxiFyre 服务…");
+                session.Inspect();
+                session.Stage("正在启动独立 Mihomo 并核对监听端口…");
+                session.StartCore(checkOnly);
             }
             catch (InvalidDataException) { throw; }
             catch (OperationCanceledException) { throw; }

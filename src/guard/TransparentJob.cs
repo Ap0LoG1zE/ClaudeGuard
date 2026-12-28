@@ -99,6 +99,45 @@ namespace ClaudeGuard
             finally { CloseHandle(child.thread); CloseHandle(child.process); }
         }
 
+        [DllImport("kernel32.dll", SetLastError=true)]
+        static extern IntPtr OpenProcess(int access, bool inherit, int pid);
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+        static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder path, ref int length);
+        [DllImport("kernel32.dll", SetLastError=true)]
+        static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool member);
+
+        static readonly int Session = Process.GetCurrentProcess().SessionId;
+
+        // A manual launch keeps its original parent. Pin the PID while validating
+        // its image and assigning it to the same kill-on-close job as tray launches.
+        internal void Capture(string executable)
+        {
+            foreach (var candidate in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executable)))
+            using (candidate)
+            {
+                IntPtr query = OpenProcess(0x1000, false, candidate.Id);
+                if (query == IntPtr.Zero) continue;
+                try
+                {
+                    var path = new StringBuilder(32768);
+                    int length = path.Capacity;
+                    if (!QueryFullProcessImageName(query, 0, path, ref length) ||
+                        !String.Equals(path.ToString(), executable, StringComparison.OrdinalIgnoreCase) ||
+                        candidate.SessionId != Session) continue;
+                    bool member;
+                    if (IsProcessInJob(query, handle, out member) && member) continue;
+                    IntPtr process = OpenProcess(0x101, false, candidate.Id);
+                    try
+                    {
+                        if ((process == IntPtr.Zero || !AssignProcessToJobObject(handle, process)) && !candidate.HasExited)
+                            throw new InvalidDataException("无法接管 Desktop，请关闭它并以普通用户重新启动。");
+                    }
+                    finally { if (process != IntPtr.Zero) CloseHandle(process); }
+                }
+                finally { CloseHandle(query); }
+            }
+        }
+
         internal bool Active
         {
             get

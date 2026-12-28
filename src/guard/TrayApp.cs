@@ -23,17 +23,24 @@ namespace ClaudeGuard
         private bool hadFirst = false;
         private bool readyNotified = false;
 
-        private bool exitAfterStop;
+        private bool proxyReadyNotified = false;
         private readonly TransparentTray transparent;
         private readonly EventWaitHandle showWindow;
 
         private void ProxyStatus(string text, bool error)
         {
+            if (quitting) return;
             statusItem.Text = text;
             icon.Text = "ClaudeGuard · " + (text.Length > 44 ? text.Substring(0, 44) + "…" : text);
-            icon.Icon = error ? iconRed : text == TransparentSession.Ready ? iconGreen : iconGray;
-            if (error)
-                icon.ShowBalloonTip(4000,"ClaudeGuard",text,ToolTipIcon.Warning);
+            bool ready = !error && text == TransparentSession.Ready;
+            bool attached = !error && text == TransparentSession.Attached;
+            icon.Icon = error ? iconRed : (ready || attached ? iconGreen : iconGray);
+            if (error) proxyReadyNotified = false;
+            if (ready && !proxyReadyNotified)
+            {
+                proxyReadyNotified = true;
+                icon.ShowBalloonTip(5000, "ClaudeGuard 环境正常", "环境和代理检查通过，现在可以启动 Claude Desktop。", ToolTipIcon.Info);
+            }
         }
 
         internal void QueueStartup()
@@ -55,7 +62,7 @@ namespace ClaudeGuard
             statusItem.Enabled = false;
             menu.Items.Add(statusItem);
             menu.Items.Add(new ToolStripSeparator());
-            if (proxyMode) transparent = new TransparentTray(menu, ProxyStatus);
+            if (proxyMode) transparent = new TransparentTray(menu, ProxyStatus, ui);
             else
             {
                 AddItem("立即检测出口与 TUN", delegate { engine.Wake(); });
@@ -75,7 +82,7 @@ namespace ClaudeGuard
             icon.Text = "ClaudeGuard 正在启动";
             icon.ContextMenuStrip = menu;
             icon.Visible = true;
-            if (proxyMode) ProxyStatus("未启动", false);
+            if (proxyMode) ProxyStatus("正在启动后台防护…", false);
             else
             {
                 icon.DoubleClick += delegate { ShowDetails(); };
@@ -95,7 +102,6 @@ namespace ClaudeGuard
                     else ShowDetails();
                 }
                 if (!proxyMode) RefreshUi();
-                else if (exitAfterStop && !transparent.Busy) ExitGuard(false);
             };
             uiTimer.Start();
         }
@@ -320,14 +326,10 @@ namespace ClaudeGuard
 
         private void ExitGuard(bool ask)
         {
-            if (transparent != null && transparent.Busy)
-            {
-                exitAfterStop = transparent.RequestStop();
-                return;
-            }
             if (transparent == null && ask && MessageBox.Show("退出会停止代理健康监测并移除临时阻断规则。\r\n常驻直连封锁（ClaudeGuard-Lock-*）仍保留，Claude Desktop 仍只能经本地代理联网。\r\n如需一并解除，可在退出后运行 ClaudeGuard.exe --unlock-direct-lock。\r\n确定退出？", "ClaudeGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             quitting = true;
             uiTimer.Stop();
+            if (transparent != null) transparent.Dispose();
             if (engine != null) engine.Stop(true);
             icon.Visible = false;
             icon.Dispose();

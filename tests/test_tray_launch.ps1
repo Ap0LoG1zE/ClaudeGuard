@@ -131,7 +131,7 @@ try {
     $menu = $menuField.GetValue($ctx)
     if ($null -eq $menu -or $menu -isnot [System.Windows.Forms.ToolStrip]) { throw 'Private menu field is not a ToolStrip' }
 
-    # Only inspect state: never PerformClick, raise Click, or invoke Start/Stop/Act.
+    # Only inspect state; constructor only: never PerformClick, raise Click, QueueStartup, or invoke any action.
     foreach ($form in @([System.Windows.Forms.Application]::OpenForms)) {
         if ($form.Visible) { throw ('Unexpected visible form after init: ' + $form.Text) }
     }
@@ -165,16 +165,18 @@ try {
         $item = $prefix[$i]
         if ($item -is [System.Windows.Forms.ToolStripSeparator]) { $separators++; continue }
         if ($item -isnot [System.Windows.Forms.ToolStripMenuItem]) { throw ('Unexpected tray item before file tools: ' + $item.GetType().Name) }
-        if ([string]$item.Text -cne '启动 Claude Desktop' -and [string]$item.Text -cne '停止') { throw ('Unexpected tray action before file tools: ' + $item.Text) }
+        if ([string]$item.Text -cne '启动 Claude Desktop') { throw ('Unexpected tray action before file tools: ' + $item.Text) }
         $actions += $item
     }
-    if ($actions.Count -ne 2 -or [string]$actions[0].Text -cne '启动 Claude Desktop' -or [string]$actions[1].Text -cne '停止') {
-        throw ('Before file tools expected only 启动 Claude Desktop then 停止; got: ' + (($actions | ForEach-Object { [string]$_.Text }) -join ', '))
+    if ($actions.Count -ne 1 -or [string]$actions[0].Text -cne '启动 Claude Desktop') {
+        throw ('Before file tools expected only 启动 Claude Desktop; got: ' + (($actions | ForEach-Object { [string]$_.Text }) -join ', '))
     }
-    if (-not $actions[0].Enabled) { throw '启动 Claude Desktop must be enabled initially' }
-    if ($actions[1].Enabled) { throw '停止 must be disabled initially' }
-    if ($separators -lt 2) { throw ('Expected separators around the tray actions; got ' + $separators) }
-    # Exercise settings reload without invoking the menu or launching any process.
+    if ($actions[0].Enabled) { throw '启动 Claude Desktop must stay disabled until ready' }
+    if ($separators -lt 2) { throw ('Expected separators around the tray action; got ' + $separators) }
+    if (@($items | Where-Object { $_ -is [System.Windows.Forms.ToolStripMenuItem] -and [string]$_.Text -ceq '停止' }).Count -ne 0) { throw 'Stop menu must not be present' }
+    $exitItems = @($items | Where-Object { $_ -is [System.Windows.Forms.ToolStripMenuItem] -and [string]$_.Text -ceq '退出 ClaudeGuard' })
+    if ($exitItems.Count -ne 1 -or -not $exitItems[0].Enabled) { throw 'Normal enabled 退出 ClaudeGuard item must be retained' }
+    # LoadSettings remains read-only; exercise it without invoking the menu or launching any process.
     $trayType = $asm.GetType('ClaudeGuard.TransparentTray',$true)
     $read = $trayType.GetMethod('LoadSettings',[Reflection.BindingFlags]'Static,NonPublic')
     $path = Join-Path $local 'ClaudeGuard\Transparent\settings.json'
@@ -199,7 +201,7 @@ try {
     catch { $rejected = $_.Exception.GetBaseException() -is [System.IO.InvalidDataException] }
     if (!$rejected) {throw 'Invalid new pin was ignored'}
     Write-Host 'Settings reload, SS 2022, reserved IP rejection and read-only checks passed'
-    Write-Host 'Hidden tray init passed: disabled status, separators, enabled Start, disabled Stop; no visible forms or settings writes'
+    Write-Host 'Hidden tray init passed: disabled status, separators, disabled Start until ready, no Stop, normal Exit retained; no visible forms or settings writes'
 } finally {
     if ($null -ne $ctx -and $null -ne $type) {
         $fields = @($type.GetFields($anyInstance))
