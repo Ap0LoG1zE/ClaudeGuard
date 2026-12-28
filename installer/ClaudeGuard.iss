@@ -2,7 +2,7 @@
 [Setup]
 AppId=Ap0LoG1zE.ClaudeGuard
 AppName=ClaudeGuard
-AppVersion=0.3.2-preview
+AppVersion=0.3.2
 VersionInfoVersion=0.3.2.0
 AppPublisher=Ap0LoG1zE
 AppPublisherURL=https://github.com/Ap0LoG1zE/ClaudeGuard
@@ -19,7 +19,7 @@ OutputBaseFilename=ClaudeGuard-Smoke
 Uninstallable=no
 UsePreviousAppDir=no
 #else
-OutputBaseFilename=ClaudeGuard-0.3.2-preview-win-x64-Setup
+OutputBaseFilename=ClaudeGuard-0.3.2-win-x64-Setup
 #endif
 SetupIconFile=..\assets\claude-white.ico
 UninstallDisplayIcon={app}\ClaudeGuard.exe

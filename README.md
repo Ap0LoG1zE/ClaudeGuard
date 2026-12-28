@@ -1,16 +1,16 @@
-# ClaudeGuard 0.3.2-preview
-
-下文描述 main 预览版。下方公开安装包仍是 0.3.1。
+# ClaudeGuard 0.3.2
 
 Windows 托盘工具，为 Claude Desktop 提供专用代理、按程序生效的常驻出站封锁和启动前环境检查。也支持 Codex、Claude Code 和上传文件元数据清理。
 
-**[下载 Windows x64 安装包](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.1/ClaudeGuard-0.3.1-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.3.1) · [环境配置 Skill](skills/claude-local-env/SKILL.md) · [Ubuntu 版](ubuntu/README.md)
+**[下载 Windows x64 安装包](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.2/ClaudeGuard-0.3.2-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.3.2) · [环境配置 Skill](skills/claude-local-env/SKILL.md) · [Ubuntu 版](ubuntu/README.md)
+
+[查看部署流程图](docs/deployment.svg)
 
 ## 安装
 
 需要 Windows 10/11 x64、.NET Framework 4.7.2 或更高版本，以及当前用户安装的正式版 Claude Desktop x64。请先保存工作，退出旧版 Guard、Claude 和 Codex。首次启用防护可能中断已运行的会话。
 
-1. 下载并运行 `ClaudeGuard-0.3.1-win-x64-Setup.exe`。安装包和 Guard 均未签名，请从本仓库下载并比对发布页的 SHA-256。
+1. 下载并运行 `ClaudeGuard-0.3.2-win-x64-Setup.exe`。安装包和 Guard 均未签名，请从本仓库下载并比对发布页的 SHA-256。
 2. 选择当前用户可写且其他普通用户不能修改的本地目录。安装程序会联网从上游下载并校验代理组件。确认系统提示后，按需安装专用服务和驱动。若系统要求重启，请重启后再继续。
 3. 打开安装目录的 `runtime`，按下节配置两个 JSON 文件。安装结束不会自动打开 Guard、Claude 或 Codex。
 4. 用普通用户双击 **ClaudeGuard.exe**。等待 Windows 通知防护就绪，再右键托盘图标启动 Claude Desktop 或 Codex。
