@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Drawing;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -56,9 +57,48 @@ namespace ClaudeGuard
             if (!TransparentSession.HasService()) throw new InvalidDataException("ProxiFyre 服务未就绪。");
         }
 
-        async void Start()
+        Form confirmation;
+        Task<bool> Confirm(SynchronizationContext ui, CancellationToken token)
         {
-            if (Busy) return;
+            var answer = new TaskCompletionSource<bool>();
+            ui.Post(delegate
+            {
+                if (token.IsCancellationRequested) { answer.TrySetResult(false); return; }
+                var form = confirmation = new Form {
+                    Text = "ClaudeGuard · 防护已就绪", ClientSize = new Size(440,160),
+                    FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen,
+                    MaximizeBox = false, MinimizeBox = false, TopMost = true, AutoScaleMode = AutoScaleMode.Dpi,
+                    Font = SystemFonts.MessageBoxFont, Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath)
+                };
+                var yes = new Button { Text = "启动 Claude", Bounds = new Rectangle(178,108,126,34) };
+                var no = new Button { Text = "暂不启动", Bounds = new Rectangle(314,108,104,34) };
+                form.Controls.Add(new Label { Text = "代理、防火墙、出口和环境检查已通过。\r\n现在启动 Claude Desktop 吗？\r\n选择暂不启动将关闭本次独立代理。", Bounds = new Rectangle(22,18,400,84) });
+                form.Controls.AddRange(new Control[] { yes,no });
+                form.CancelButton = no;
+                form.ActiveControl = no;
+                bool accepted = false;
+                yes.Click += delegate { accepted = true; form.Close(); };
+                no.Click += delegate { form.Close(); };
+                var registration = token.Register(() => ui.Post(delegate { if (!form.IsDisposed) form.Close(); },null));
+                form.FormClosed += delegate {
+                    registration.Dispose();
+                    confirmation = null;
+                    answer.TrySetResult(accepted && !token.IsCancellationRequested);
+                };
+                form.Show();
+                form.Activate();
+            },null);
+            return answer.Task;
+        }
+
+        internal async void Start()
+        {
+            if (Busy)
+            {
+                if (confirmation != null) confirmation.Activate();
+                return;
+            }
+            var ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
             start.Enabled = false;
             var session = active = new CancellationTokenSource();
             var token = session.Token;
@@ -66,14 +106,6 @@ namespace ClaudeGuard
             {
                 if (TransparentDesktop.Admin()) throw new InvalidDataException("请以普通用户身份运行 ClaudeGuard。");
                 var cfg = LoadSettings();
-                string prompt = "即将检查代理和防火墙，通过后打开 Claude Desktop。继续吗？";
-                if (!TransparentSession.HasService()) prompt += "\r\n需要管理员授权启动专用 ProxiFyre 服务。";
-                if (MessageBox.Show(prompt,"ClaudeGuard",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,
-                    MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-                {
-                    report("未启动",false);
-                    return;
-                }
                 stop.Enabled = true;
                 report("正在准备专用代理…", false);
                 TransparentDesktop.EnsureGate(cfg);
@@ -82,7 +114,7 @@ namespace ClaudeGuard
                 IProgress<string> progress = new Progress<string>(delegate(string text) {
                     if (session == active && !token.IsCancellationRequested) report(text, false);
                 });
-                await Task.Run(delegate { TransparentSession.Run(cfg, false, token, progress); });
+                await Task.Run(delegate { TransparentSession.Run(cfg, false, token, progress, ct => Confirm(ui,ct)); });
                 report("已停止", false);
             }
             catch (OperationCanceledException) { report("已停止", false); }

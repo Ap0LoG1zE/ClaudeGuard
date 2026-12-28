@@ -35,6 +35,27 @@ function Get-SettingsSnapshot {
         ForEach-Object { $_.FullName.Substring($envRoot.Length) + '|' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash })
 }
 
+function Invoke-ClockValidation([string]$before, [string]$after, [string]$server) {
+    $invariant = [Globalization.CultureInfo]::InvariantCulture
+    $b = [DateTimeOffset]::Parse($before, $invariant, [Globalization.DateTimeStyles]::None)
+    $a = [DateTimeOffset]::Parse($after, $invariant, [Globalization.DateTimeStyles]::None)
+    $s = [DateTimeOffset]::Parse($server, $invariant, [Globalization.DateTimeStyles]::None)
+    [void]$validateClock.Invoke($null, [object[]]@($b.PSObject.BaseObject, $a.PSObject.BaseObject, $s.PSObject.BaseObject))
+}
+function Assert-ClockAccepted([string]$name, [string]$before, [string]$after, [string]$server) {
+    try { Invoke-ClockValidation $before $after $server }
+    catch {
+        $ex = $_.Exception.GetBaseException()
+        throw ('ValidateClock ' + $name + ': unexpected ' + $ex.GetType().Name + ': ' + $ex.Message)
+    }
+}
+function Assert-ClockRejected([string]$name, [string]$before, [string]$after, [string]$server) {
+    $caught = $null
+    try { Invoke-ClockValidation $before $after $server }
+    catch { $caught = $_.Exception.GetBaseException() }
+    if ($null -eq $caught) { throw ('ValidateClock ' + $name + ': expected InvalidDataException') }
+    if ($caught -isnot [System.IO.InvalidDataException]) { throw ('ValidateClock ' + $name + ': expected InvalidDataException, got ' + $caught.GetType().FullName) }
+}
 try {
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
@@ -48,6 +69,32 @@ try {
     & $csc '/nologo' '/target:library' '/optimize+' '/codepage:65001' "/out:$dll" @refs @sources @resources
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $dll -PathType Leaf)) { throw ('csc failed with exit code ' + $LASTEXITCODE) }
     $asm = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($dll))
+
+    # Synthetic ValidateClock unit cases: fixed timestamps only; no system clock, network, files, or UI.
+    $environmentType = $asm.GetType('ClaudeGuard.TransparentEnvironment', $true)
+    if ($environmentType.IsPublic) { throw 'ClaudeGuard.TransparentEnvironment must be internal' }
+    $validateClock = $environmentType.GetMethod('ValidateClock', [Reflection.BindingFlags]'Static,NonPublic')
+    if ($null -eq $validateClock -or -not $validateClock.IsStatic -or -not $validateClock.IsAssembly -or $validateClock.ReturnType -ne [System.Void]) {
+        throw 'ClaudeGuard.TransparentEnvironment.ValidateClock must be an internal static void method'
+    }
+    $clockParams = @($validateClock.GetParameters())
+    if ($clockParams.Count -ne 3 -or @($clockParams | Where-Object { $_.ParameterType -ne [DateTimeOffset] }).Count -ne 0) {
+        throw 'ValidateClock must take three DateTimeOffset parameters'
+    }
+    $before = '2026-03-01T10:00:00+08:00'
+    $after = '2026-03-01T10:00:02+08:00'
+    Assert-ClockAccepted 'server inside interval' $before $after '2026-03-01T10:00:01+08:00'
+    Assert-ClockAccepted 'server at start' $before $after '2026-03-01T10:00:00+08:00'
+    Assert-ClockAccepted 'server at end' $before $after '2026-03-01T10:00:02+08:00'
+    Assert-ClockAccepted 'just under +2m skew' $before $after '2026-03-01T10:01:59+08:00'
+    Assert-ClockAccepted 'just under -2m skew' $before $after '2026-03-01T09:58:03+08:00'
+    Assert-ClockAccepted 'offset conversion' '2026-02-28T21:00:00-05:00' '2026-03-01T03:00:02+01:00' '2026-03-01T10:00:01+08:00'
+    Assert-ClockRejected 'skew over +2m' $before $after '2026-03-01T10:02:03+08:00'
+    Assert-ClockRejected 'skew over -2m' $before $after '2026-03-01T09:57:59+08:00'
+    Assert-ClockRejected 'same wall clock, wrong offset' $before $after '2026-03-01T10:00:01+00:00'
+    Assert-ClockRejected 'end before start' $after $before '2026-03-01T10:00:01+08:00'
+    Write-Host 'ValidateClock synthetic in-range, skew, ordering and offset cases passed'
+
     $type = $asm.GetType('ClaudeGuard.TrayContext', $true)
     if (-not [System.Windows.Forms.ApplicationContext].IsAssignableFrom($type)) { throw 'ClaudeGuard.TrayContext is not an ApplicationContext' }
     $menuField = $type.GetField('menu', $instance)

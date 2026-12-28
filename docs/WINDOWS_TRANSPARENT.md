@@ -4,11 +4,13 @@
 
 ## 托盘、启动与停止
 
-- 无参数启动 `bin\ClaudeGuard.exe` 以普通用户只驻留透明代理托盘；配置只通过手动编辑 `settings.json` 和 CLI 完成。`--tray` 仍启动旧版 TUN 出口守护托盘，两种模式不能同时运行；使用透明模式前先退出旧托盘。
+应用从 GuardConfig 默认位置读取旧版环境要求（仓库运行时为 `runtime/config.json`）。检查本地代理、TUN、系统代理、时区及 IPv6，按允许列表核对专用代理出口国家和地区。通过专用代理获取 HTTPS 响应日期，允许系统时钟相差两分钟。Edge 语言、区域、WebRTC 和时区采用旧版静态检查，综合评估必须为低风险。不会打开浏览器、改动时区或启动旧版全局阻断。
+
+- 无参数启动 `bin\ClaudeGuard.exe` 以普通用户驻留透明代理托盘并自动开始受管专用代理启动流程；配置只通过手动编辑 `settings.json` 和 CLI 完成。`--tray` 启动旧版 TUN 出口守护托盘，与透明模式相互独立且不能同时运行；使用透明模式前先退出旧托盘。
 - 托盘保留初始状态面板和原有上传清理、安全上传区、运行日志、退出等工具；与透明代理有关的菜单项只有“启动 Claude Desktop”和“停止”。
-- 点击“启动 Claude Desktop”后，程序重新读取 `%LOCALAPPDATA%\ClaudeGuard\Transparent\settings.json` 并请求确认。确认后会按需更新 `DesktopGate.exe`、请求授权启动专用 ProxiFyre 服务，再检查防火墙、转发和出口。预检失败时不会打开 Desktop。
-- “停止”取消当前启动/检查，并终止本次受管的 Desktop 进程树及专用 Mihomo B；不会停止 `ProxiFyreService`，不会影响其他应用或 Clash Verge。逐路径出站防火墙封锁保持不变。
-- 直接使用 Claude 桌面快捷方式不会建立受管会话或启动独立代理。已有防火墙规则仍然生效；透明代理必须从托盘菜单手动点击“启动 Claude Desktop”。
+- 每次自动启动或再次双击重试时都会重新读取 `%LOCALAPPDATA%\ClaudeGuard\Transparent\settings.json`，并执行包含现有环境检查的预检：配置与路径、逐路径出站封锁/全局 Block、DesktopGate、专用 ProxiFyre 服务与规则、物理网卡、独立 Mihomo B 监听和出口。**只有预检全部通过后才显示 Windows 确认框**；选“暂不启动”或关闭确认框会停止待启动的专用代理且不启动 Desktop；选“启动 Claude”会先复检，通过后再启动受管 Claude Desktop 并继续监测。任一步失败或取消都不会启动 Desktop。
+- 空闲时再次双击可重试启动；已有预检、确认或受管会话进行中时不会重复创建会话。托盘“停止”可取消预检、确认或会话，并终止待启动/本次受管的 Desktop 进程树及专用 Mihomo B；不会停止 `ProxiFyreService`，不会影响其他应用或 Clash Verge。逐路径出站防火墙封锁保持不变。
+- 绕过 ClaudeGuard 直接运行原版 Claude 不会建立受管会话或启动独立代理。已有防火墙规则仍然生效；受管会话只由 ClaudeGuard 的无参数托盘启动流程建立。
 - 预检只读取当前生效防火墙策略，不增删规则。当前 Desktop 安装目录（含子目录）下的全部 `.exe` 必须已有生效的专用逐路径出站封锁（`ClaudeGuard-Lock-*`，出站阻止、程序路径精确匹配），用于阻止直连回退，**必须保留**。存在生效的全局 `ClaudeGuard-Block-*`、封锁缺失/停用/不完整，或防火墙配置未启用/未使用本地规则时，预检直接失败，不进入独立进程探测或内核检查；不要停用系统防火墙或移除这些逐路径封锁。
 - 限制同第 7 节：仍受 ProxiFyre 子进程跟踪、DNS/回环/IPv6 分片、已有后台实例及 MSIX/系统代理代发等限制，且不覆盖其他本机代理、外部服务、变更路径或应用更新后的新可执行文件；`settings.json` 含明文凭据，只保留在当前用户受限目录。
 
@@ -59,7 +61,7 @@ bin\ClaudeGuard.exe --transparent validate|prepare|check|start [--config <path>]
 |---|---|
 | `validate` | 离线校验配置格式、字段类型、路径格式和节点参数。有效返回 0，无效返回 2。不检查文件是否存在、服务、网卡、端口占用、实际出口，也不写入规则或启动进程。 |
 | `prepare` | 校验配置并确认 Desktop 存在，然后生成 `DesktopGate.exe` 和 `app-config.json`。需要普通用户运行；不修改 ProxiFyre 服务。更新 `ClaudeGuard.exe`、修改 Desktop 路径或端口后要重新执行。 |
-| `check` | 独立进程预检：核对逐路径出站封锁、全局 `ClaudeGuard-Block-*`、DesktopGate、物理网卡、专用服务和规则，再通过 `DesktopGate.exe` 子进程验证 TCP/UDP 探测、B 监听和出口。需要普通用户、已 `prepare`、专用服务运行、Desktop 未运行；预检不满足即停止，不打开 Desktop。托盘启动前也会自动执行同类联网检查。 |
+| `check` | 手动独立进程预检，从不打开 Desktop：核对逐路径出站封锁、全局 `ClaudeGuard-Block-*`、DesktopGate、物理网卡、专用服务和规则，再通过 `DesktopGate.exe` 子进程验证 TCP/UDP 探测、B 监听和出口。需要普通用户、已 `prepare`、专用服务运行、Desktop 未运行；预检不满足即停止。托盘自动启动流程也会执行同类环境检查。 |
 | `start` | 直接执行启动前检查，检查通过就会打开真实 Desktop。仅做测试时请使用 `check`。 |
 
 说明：
@@ -145,7 +147,7 @@ $code
 Get-Content -LiteralPath $out -Encoding UTF8
 ```
 
-期望返回 0，诊断显示子进程 TCP/UDP 探测和出口检查通过。`check` 不打开 Desktop，结束后关闭 B。优先使用这类独立进程测试，不以打开真实 Desktop 作为本任务验收；预检不满足时返回 2，不会进入子进程探测或内核检查。不要在已有 Desktop/Guard 会话运行时重复执行 `check` 或同时使用其他入口；无参数启动只用于托盘驻留。
+期望返回 0，诊断显示子进程 TCP/UDP 探测和出口检查通过。`check` 不打开 Desktop，结束后关闭 B。优先使用这类独立进程测试，不以打开真实 Desktop 作为本任务验收；预检不满足时返回 2，不会进入子进程探测或内核检查。不要在已有 Desktop/Guard 会话运行时重复执行 `check` 或同时使用其他入口；无参数启动会自动开始托盘启动流程，手动 `--transparent check` 则只做独立进程预检，从不打开 Desktop。
 
 ## 5. 独立进程与故障对照测试
 
@@ -161,7 +163,7 @@ Get-Content -LiteralPath $out -Encoding UTF8
 | 代理不可用对照 | 同一独立进程测试在代理不可用（例如节点不可达或停止已核验 PID 的 B）时探测 | 探测/出口检查失败封闭，不出现直连回退；逐路径出站封锁仍启用，不启动 Desktop |
 | B 归属 | B 运行期间另开普通 PowerShell 查看配置端口的 TCP/UDP 监听 | 两个端点均为 `127.0.0.1` 且 PID 相同；任务管理器中该 PID 对应独立 `mihomo.exe` |
 | 日常对照 | 打开网页、运行普通 Node 任务，查看 A 的连接列表 | 普通应用仍按 A 的配置运行；B 的节点连接未被 A 再次代理 |
-| 进程清理 | `check` 结束或托盘“停止” | `check` 结束关闭独立 B；托盘“停止”终止本次受管 Desktop 进程树和专用 Mihomo B，不停止 ProxiFyre 服务、其他应用或 Clash Verge |
+| 进程清理 | `check` 结束或托盘“停止” | `check` 结束关闭独立 B；托盘“停止”取消预检/确认/会话，终止待启动或本次受管的 Desktop 进程树和专用 Mihomo B，不停止 ProxiFyre 服务、其他应用或 Clash Verge |
 
 B 归属核对示例：
 
@@ -179,7 +181,7 @@ Get-Service ProxiFyreService
 
 ## 6. 停止与回滚
 
-1. 在托盘菜单点击“停止”会取消当前启动/检查，并终止本次受管的 Desktop 进程树及专用 Mihomo B；不会停止 `ProxiFyreService`，也不会影响其他应用或 Clash Verge。需要时退出 ClaudeGuard 托盘。关闭 PowerShell 窗口不一定结束图形程序；强制结束 ClaudeGuard 可能丢失未保存工作。
+1. 在托盘菜单点击“停止”会取消当前预检、确认或会话，并终止待启动/本次受管的 Desktop 进程树及专用 Mihomo B；不会停止 `ProxiFyreService`，也不会影响其他应用或 Clash Verge。需要时退出 ClaudeGuard 托盘。关闭 PowerShell 窗口不一定结束图形程序；强制结束 ClaudeGuard 可能丢失未保存工作。
 2. 若要停止专用服务，在隔离测试机管理员终端停止 `ProxiFyreService` 并确认状态为 Stopped；恢复备份的 `app-config.json`。原本没有该文件时，只移走本次生成的副本。**保留现有逐路径出站封锁（`ClaudeGuard-Lock-*`），不要移除或停用**；如需解除直连封锁，使用独立明确的管理流程，不在本测试范围。驱动保留给其他软件使用；需要卸载时通过系统“已安装的应用”处理。
 3. 按需清理 `%LOCALAPPDATA%\ClaudeGuard\Transparent` 中的 `settings.json`、`app-config.json`、`DesktopGate.exe` 和异常断电后可能残留的临时配置。不要按名称批量结束 `mihomo.exe` 或 `node.exe`。
 4. 确认普通应用、浏览器和 A 的基线已恢复。Claude Desktop 路径变化或应用更新增删/替换可执行文件后，逐路径封锁可能缺失或不完整，预检会停止；需针对新路径重新建立并核对全部 `.exe` 的出站封锁。更新 `ClaudeGuard.exe` 后，重新运行 `prepare`生成新的 `DesktopGate.exe` 和 `app-config.json`，再重新复制规则并启动专用服务。

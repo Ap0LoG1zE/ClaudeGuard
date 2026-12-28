@@ -36,6 +36,11 @@ namespace ClaudeGuard
                 icon.ShowBalloonTip(4000,"ClaudeGuard",text,ToolTipIcon.Warning);
         }
 
+        internal void QueueStartup()
+        {
+            if (transparent != null) ui.Post(delegate { if (!quitting) transparent.Start(); },null);
+        }
+
         public TrayContext(GuardConfig config, bool proxyMode, EventWaitHandle show)
         {
             cfg = config;
@@ -84,7 +89,11 @@ namespace ClaudeGuard
             uiTimer = new System.Windows.Forms.Timer();
             uiTimer.Interval = 400;
             uiTimer.Tick += delegate {
-                if (showWindow.WaitOne(0) && !proxyMode) ShowDetails();
+                if (showWindow.WaitOne(0))
+                {
+                    if (proxyMode) transparent.Start();
+                    else ShowDetails();
+                }
                 if (!proxyMode) RefreshUi();
                 else if (exitAfterStop && !transparent.Busy) ExitGuard(false);
             };

@@ -116,7 +116,9 @@ namespace ClaudeGuard
                     show.Set();
                     return 0;
                 }
-                Application.Run(new TrayContext(cfg, args.Length == 0, show));
+                var tray = new TrayContext(cfg, args.Length == 0, show);
+                tray.QueueStartup();
+                Application.Run(tray);
             }
             return 0;
         }
