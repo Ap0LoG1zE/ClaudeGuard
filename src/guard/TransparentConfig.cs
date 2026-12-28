@@ -16,7 +16,7 @@ namespace ClaudeGuard
             "core", "desktop", "expectedExitIP", "interface", "node", "port"
         };
         private static readonly HashSet<string> SettingsFields =
-            new HashSet<string>(SettingsFieldList, StringComparer.Ordinal);
+            new HashSet<string>(SettingsFieldList, StringComparer.Ordinal) { "protectCodex", "protectClaudeCode" };
 
         private static readonly HashSet<string> SsCiphers =
             new HashSet<string>(new string[] { "aes-128-gcm", "aes-256-gcm", "2022-blake3-aes-256-gcm" }, StringComparer.Ordinal);
@@ -51,6 +51,19 @@ namespace ClaudeGuard
         internal string ExpectedExitIP { get; private set; }
         internal string MihomoJson { get; private set; }
         internal int Port { get; private set; }
+
+        internal bool ProtectCodex { get; private set; }
+        internal bool ProtectClaudeCode { get; private set; }
+        internal bool HasExtras { get { return ProtectCodex || ProtectClaudeCode; } }
+        internal string[] ExtraPaths = new string[0];
+
+        static bool Enabled(Dictionary<string, object> root, string key)
+        {
+            object value;
+            if (!root.TryGetValue(key, out value)) return false;
+            if (!(value is bool)) Fail("settings.json 字段 " + key + " 必须是布尔值");
+            return (bool)value;
+        }
 
         private TransparentConfig()
         {
@@ -117,7 +130,9 @@ namespace ClaudeGuard
             object[] rules = new object[] { "MATCH," + ProxyName };
 
             Dictionary<string, object> config = new Dictionary<string, object>();
-            config["socks-port"] = port;
+            bool codex = Enabled(root, "protectCodex");
+            bool code = Enabled(root, "protectClaudeCode");
+            config[codex || code ? "mixed-port" : "socks-port"] = port;
             config["allow-lan"] = false;
             config["bind-address"] = "127.0.0.1";
             config["mode"] = "rule";
@@ -129,6 +144,8 @@ namespace ClaudeGuard
             config["rules"] = rules;
 
             TransparentConfig result = new TransparentConfig();
+            result.ProtectCodex = codex;
+            result.ProtectClaudeCode = code;
             result.Desktop = desktop;
             result.Core = core;
             result.InterfaceName = interfaceName;

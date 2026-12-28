@@ -49,6 +49,14 @@ foreach ($rule in $rules) {
             catch (Exception) { return false; }
         }
 
+        internal static void VerifyAll(TransparentConfig cfg, string[] paths)
+        {
+            Verify(cfg.Desktop, paths);
+            if (cfg.HasExtras && (cfg.ExtraPaths.Length == 0 ||
+                cfg.ExtraPaths.Any(p => !paths.Contains(p, StringComparer.OrdinalIgnoreCase))))
+                throw new InvalidDataException("Codex 或 Claude Code 缺少专用出站封锁。");
+        }
+
         internal static void Verify(string desktop, string[] paths)
         {
             var targets = Directory.GetFiles(Path.GetDirectoryName(desktop), "*.exe", SearchOption.AllDirectories);

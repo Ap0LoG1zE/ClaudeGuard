@@ -18,6 +18,24 @@ namespace ClaudeGuard
         Task worker;
         int launchRequested;
         int launching;
+        int codexRequested;
+        ToolStripMenuItem codexItem;
+
+        void SetCodex(bool enabled)
+        {
+            if (codexItem == null)
+            {
+                codexItem = new ToolStripMenuItem("启动 Codex") {
+                    AutoSize = start.AutoSize, Size = start.Size, Margin = start.Margin, Padding = start.Padding
+                };
+                codexItem.Click += delegate {
+                    codexItem.Enabled = false;
+                    Interlocked.Exchange(ref codexRequested, 1);
+                };
+                start.Owner.Items.Insert(start.Owner.Items.IndexOf(start) + 1, codexItem);
+            }
+            codexItem.Enabled = enabled;
+        }
 
         internal bool Busy { get { lock (sync) return active != null; } }
 
@@ -94,7 +112,9 @@ namespace ClaudeGuard
                         cfg = updates.Refresh(cfg, token, progress);
                         EnsureService(cfg, token).GetAwaiter().GetResult();
                         token.ThrowIfCancellationRequested();
-                        TransparentSession.Run(cfg, false, token, progress, TakeLaunchRequest);
+                        TransparentSession.Run(cfg, false, token, progress, TakeLaunchRequest,
+                            () => Interlocked.Exchange(ref codexRequested, 0) != 0,
+                            enabled => PostUi(delegate { if (!token.IsCancellationRequested) SetCodex(enabled); }));
                         if (token.IsCancellationRequested) break;
                         ClearLaunchState();
                         PostUi(delegate { start.Enabled = false; report("后台防护已停止，正在重试…", false); });
@@ -171,6 +191,12 @@ namespace ClaudeGuard
         {
             Interlocked.Exchange(ref launchRequested, 0);
             Interlocked.Exchange(ref launching, 0);
+            Interlocked.Exchange(ref codexRequested, 0);
+            PostUi(delegate {
+                if (codexItem == null) return;
+                codexItem.Dispose();
+                codexItem = null;
+            });
         }
 
         void PostUi(Action action)

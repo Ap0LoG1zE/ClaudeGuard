@@ -24,7 +24,8 @@ namespace ClaudeGuard
         }
 
 
-        Func<bool> takeLaunchRequest;
+        Func<bool> takeLaunchRequest, takeCodex;
+        Action<bool> codexAvailable;
         int servicePid;
 
         // A normal user can query SCM even when the LocalSystem process denies SYNCHRONIZE.
@@ -86,6 +87,9 @@ namespace ClaudeGuard
                 }
                 if (nic != null && (p.ExitCode == 11 || p.ExitCode == 12)) throw new InvalidDataException("无法验证已注册的 Claude Desktop 安装包。");
                 if (nic != null && p.ExitCode == 13) throw new InvalidDataException("Desktop 版本变更，正在重新加载防护。");
+                if (nic != null && p.ExitCode == 21) throw new InvalidDataException("无法验证 Codex 桌面程序。");
+                if (nic != null && p.ExitCode == 22) throw new InvalidDataException("找不到有效签名的 Claude Code。");
+                if (nic != null && p.ExitCode == 23) throw new InvalidDataException("附加程序已变化，正在重新检查。");
                 if (nic != null && p.ExitCode == 2) throw new InvalidDataException("指定的物理网卡未连接。");
                 if (nic != null && p.ExitCode == 5) throw new InvalidDataException("防火墙配置未启用或未使用本地规则，无法保证断网保护。");
                 if (nic != null && p.ExitCode == 6) throw new InvalidDataException("存在旧版临时阻断规则，请先停止旧版守护。");
@@ -99,7 +103,7 @@ namespace ClaudeGuard
         void Inspect()
         {
             // Pass the user-supplied adapter name as data, never as PowerShell code.
-            string script = DesktopUpdate.CheckRegistration(cfg.Desktop) + @"
+            string script = DesktopUpdate.CheckRegistration(cfg.Desktop) + CodexPackage.Check(cfg) + @"
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 if (@(Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.Name -eq $env:CG_INTERFACE }).Count -ne 1) {exit 2}
@@ -113,7 +117,7 @@ $s.ProcessId
                 25000, cfg.InterfaceName);
             var lines = id.Split(new[] {'\r', '\n'}, StringSplitOptions.RemoveEmptyEntries);
             if (lines.Length < 2) throw new InvalidDataException("无法核对服务和防火墙状态。");
-            TransparentPolicy.Verify(cfg.Desktop, lines.Skip(2).Select(line => Encoding.Unicode.GetString(Convert.FromBase64String(line))).ToArray());
+            TransparentPolicy.VerifyAll(cfg, lines.Skip(2).Select(line => Encoding.Unicode.GetString(Convert.FromBase64String(line))).ToArray());
             servicePid = Int32.Parse(lines[0]);
             if (!ServiceRunning()) throw new InvalidDataException("无法确认 ProxiFyre 服务状态。");
             string command = Encoding.Unicode.GetString(Convert.FromBase64String(lines[1])).Trim();
@@ -132,7 +136,7 @@ $s.ProcessId
 
         void Monitor(Process engine)
         {
-            if (!File.Exists(cfg.Desktop)) throw new InvalidDataException("Desktop 安装路径已变更，正在重新检查。");
+            if (!File.Exists(cfg.Desktop) || cfg.ExtraPaths.Any(p => !File.Exists(p))) throw new InvalidDataException("Desktop 安装路径已变更，正在重新检查。");
             if (!ServiceRunning() || File.GetLastWriteTimeUtc(policy) != modified)
                 throw new InvalidDataException("服务或规则已变化。");
             if (!NetworkInterface.GetAllNetworkInterfaces().Any(n => n.OperationalStatus == OperationalStatus.Up &&
@@ -167,7 +171,9 @@ $s.ProcessId
         void Supervise(Process engine)
         {
             using (var job = new TransparentJob())
+            using (var codex = cfg.ProtectCodex ? new TransparentJob() : null)
             {
+                bool? previousCodex = null;
                 var timer = Stopwatch.StartNew();
                 Task check = null;
                 bool? previous = null;
@@ -184,11 +190,30 @@ $s.ProcessId
                     if (check == null && timer.Elapsed.TotalSeconds >= 30)
                         check = Task.Run((Action)Recheck);
                     job.Capture(cfg.Desktop);
+                    for (int i = 0; i < cfg.ExtraPaths.Length; i++)
+                    {
+                        var owner = cfg.ProtectCodex && i < 2 ? codex : job;
+                        owner.Capture(cfg.ExtraPaths[i]);
+                    }
+                    if (codex != null)
+                    {
+                        if (takeCodex != null && takeCodex() && !codex.Active)
+                        {
+                            cancel.ThrowIfCancellationRequested();
+                            string gui = cfg.ExtraPaths[0];
+                            using (codex.StartWithProxy(gui, "--proxy-server=http://127.0.0.1:" + cfg.Port,
+                                Path.GetDirectoryName(gui), cfg.Port)) { }
+                            previousCodex = null;
+                        }
+                        bool canStart = !codex.Active;
+                        if (codexAvailable != null && previousCodex != canStart) codexAvailable(canStart);
+                        previousCodex = canStart;
+                    }
                     if (takeLaunchRequest != null && takeLaunchRequest() && !job.Active)
                     {
                         cancel.ThrowIfCancellationRequested();
-                        using (job.Start(cfg.Desktop, "--proxy-server=socks5://127.0.0.1:" + cfg.Port,
-                            Path.GetDirectoryName(cfg.Desktop))) { }
+                        using (job.StartWithProxy(cfg.Desktop, "--proxy-server=socks5://127.0.0.1:" + cfg.Port,
+                            Path.GetDirectoryName(cfg.Desktop), cfg.ProtectClaudeCode ? cfg.Port : 0)) { }
                         previous = null;
                     }
                     bool active = job.Active;
@@ -239,13 +264,15 @@ $s.ProcessId
             }
         }
 
-        internal static void Run(TransparentConfig cfg, bool checkOnly, CancellationToken token = default(CancellationToken), IProgress<string> progress = null, Func<bool> takeLaunchRequest = null)
+        internal static void Run(TransparentConfig cfg, bool checkOnly, CancellationToken token = default(CancellationToken), IProgress<string> progress = null, Func<bool> takeLaunchRequest = null,
+            Func<bool> takeCodex = null, Action<bool> codexAvailable = null)
         {
             if (cfg.ExpectedExitIP == null) throw new InvalidDataException("请先确认出口地址。");
             if (TransparentDesktop.Admin()) throw new InvalidDataException("请使用普通用户运行。");
             if (!File.Exists(cfg.Desktop)) throw new InvalidDataException("找不到 Claude Desktop 主程序。");
             if (!File.Exists(cfg.Core)) throw new InvalidDataException("找不到专用 Mihomo B 主程序。");
-            var session = new TransparentSession(cfg) { cancel = token, progress = progress, takeLaunchRequest = takeLaunchRequest };
+            var session = new TransparentSession(cfg) { cancel = token, progress = progress, takeLaunchRequest = takeLaunchRequest,
+                takeCodex = takeCodex, codexAvailable = codexAvailable };
             try
             {
                 session.Stage("检查物理网卡、防火墙和 ProxiFyre 服务…");

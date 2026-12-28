@@ -28,10 +28,16 @@ namespace ClaudeGuard
 
         internal static string Rules(TransparentConfig cfg)
         {
+            if (cfg.HasExtras && cfg.ExtraPaths.Length == 0) throw new InvalidDataException("附加程序未完成识别。");
+            return RulesFor(cfg, cfg.ExtraPaths);
+        }
+
+        internal static string RulesFor(TransparentConfig cfg, string[] paths)
+        {
             return new JavaScriptSerializer().Serialize(new {
                 logLevel = "Warning", bypassLan = false, excludes = new string[0],
                 proxies = new[] { new {
-                    appNames = new[] {cfg.Desktop}, includeChildren = true,
+                    appNames = new[] {cfg.Desktop}.Concat(paths).ToArray(), includeChildren = true,
                     socks5ProxyEndpoint = "127.0.0.1:" + cfg.Port, socks5Transport = "TCP",
                     supportedProtocols = new[] {"TCP", "UDP"},
                     supportedAddressFamilies = new[] {"IPv4", "IPv6"}
@@ -87,6 +93,7 @@ namespace ClaudeGuard
                 if (action != "validate")
                 {
                     if (Admin()) throw new InvalidDataException("请用普通用户运行。");
+                    CodexPackage.Discover(cfg);
                     if (action == "prepare")
                     {
                         Prepare(cfg);

@@ -14,6 +14,23 @@
 - 预检只读取当前生效防火墙策略，不增删规则。当前 Desktop 安装目录（含子目录）下的全部 `.exe` 必须已有生效的专用逐路径出站封锁（`ClaudeGuard-Lock-*`，出站阻止、程序路径精确匹配），用于阻止直连回退，**必须保留**。存在生效的全局 `ClaudeGuard-Block-*`、封锁缺失/停用/不完整，或防火墙配置未启用/未使用本地规则时，预检直接失败，不进入独立进程探测或内核检查；不要停用系统防火墙或移除这些逐路径封锁。
 - 限制同第 7 节：仍受 ProxiFyre 子进程跟踪、DNS/回环/IPv6 分片、已有后台实例及 MSIX/系统代理代发等限制，且不覆盖其他本机代理、外部服务、变更路径或应用更新后的新可执行文件；`settings.json` 含明文凭据，只保留在当前用户受限目录。
 
+## 可选的 Codex 和 Claude Code 防护
+
+这两项功能默认关闭。现有配置无需修改。它们依赖已注册的 Claude Desktop、专用 ProxiFyre 和同一套 Mihomo。以下两个布尔字段可独立放在 `settings.json` 顶层。
+
+| 字段 | 默认值 | 开启后匹配的程序 |
+|---|---|---|
+| `protectCodex` | `false` | 当前用户注册的 OpenAI.Codex x64 桌面入口和内置的 `app\resources\codex.exe` |
+| `protectClaudeCode` | `false` | Claude Desktop 在当前用户 Claude-Data 目录下安装的、签名有效的 Anthropic 原生 Claude Code 版本 |
+
+Guard 按包系列、发布者及清单中的 App 入口定位 Codex。Claude Code 使用版本号目录和 12 位十六进制子目录查找。最终按完整路径生成规则，不匹配同名软件、独立 npm 安装、PATH 中的 CLI 或全局 Node。所有已选路径都必须通过出站封锁检查。升级后重新发现并同步，检测与授权期间存在时间窗口。
+
+**启用前请保存工作并关闭目标程序。** 改为 `true` 后重启 Guard 会请求系统授权。运行中的目标可能被纳入作业对象，退出 Guard、更新或健康检查失败都可能终止对话和后台任务。防火墙锁会保留，关掉开关不会自动删除已创建的锁。
+
+开启任一选项后，专用回环端口同时支持 HTTP 和 SOCKS。请从 Guard 托盘启动相应桌面程序。Guard 给新启动的进程传入本机代理参数和 HTTP(S) 代理环境，子进程可能继承这些设置。直接从原快捷方式或其他终端启动的进程无法补设环境，可能被防火墙拦住。禁止在系统范围设置这些环境变量。应用是否遵循代理参数、沙箱或外部服务是否代发请求，仍需另外实测。
+
+`--transparent prepare` 可在隔离配置目录核对生成的路径，不会写入系统规则。请勿把测试策略加载到日常使用的服务。
+
 ## Desktop 自动更新
 
 无参数托盘启动时和运行中的每轮复检都会验证当前用户注册的 Claude 安装包。如果旧文件已经消失，监测循环会提前结束旧会话并重试。请在更新前保存工作，等待托盘再次显示「防护已就绪」后再启动 Claude。检测和授权有时间窗口，旧路径规则无法封锁刚安装的新路径。
@@ -132,7 +149,7 @@ Get-Content -LiteralPath $out -Encoding UTF8
 Get-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'ClaudeGuard\Transparent\app-config.json') -Encoding UTF8
 ```
 
-生成的规则应只有一条指向 B 的代理规则，`appNames` 仅包含 Desktop 的完整路径，`includeChildren` 为 `true`。`prepare` 每次使用新的 `--out` 文件。
+生成的规则应只有一条指向 B 的代理规则，默认情况下 `appNames` 仅包含 Desktop 的完整路径，开启附加防护后还包含已核验的附加程序路径，`includeChildren` 为 `true`。`prepare` 每次使用新的 `--out` 文件。
 
 ### 管理员加载专用规则
 
@@ -213,5 +230,5 @@ Get-Service ProxiFyreService
 - 参阅 ProxiFyre 子进程跟踪限制：ETW 丢事件、短命父进程、服务停机和外部服务代发可能导致直连或进入 A；轮询本身有时间窗口。Windows DNS Client 代发的请求、端口 53、回环和 IPv6 分片等不在保证范围内；未开启全局 DNS 重定向。
 - B 在本机回环端口提供无认证 SOCKS，其他本机程序也可能访问；仅适用于可信单用户测试环境。IP 检查只验证 B 的一次请求；代理不可用时预检/探测应失败封闭，需用正常与不可用对照确认没有直连回退，不能仅凭 `check` 通过或出口 IP 相同判定所有连接都经过 B。
 - A 的 TUN、Fake-IP 或系统代理可能与驱动拦截、域名解析和物理网卡选择冲突；不要仅凭出口 IP 判定所有连接都经过 B。
-- MSIX 激活、系统代理代发和已有后台实例需要单独测试。仅支持可直接启动并留在受管 Job 中的 Desktop 安装；不包含 Claude Code、沙箱、第二个 TUN 或全局 Node 规则。
+- MSIX 激活、系统代理代发和已有后台实例需要单独测试。仅支持可直接启动并留在受管 Job 中的 Desktop 安装；不覆盖独立安装的 Claude Code、沙箱、第二个 TUN 或全局 Node 规则。
 - 测试进程的 TCP/UDP 回显、显式 SOCKS 出口和应用真实流量是不同的验证项目。单独通过其中一项不能证明其余项目有效。

@@ -4,6 +4,8 @@
 >
 > 双击 `bin\ClaudeGuard.exe`，后台防护会持续到退出托盘。环境与代理检查通过后，Windows 会通知你可以启动 Claude Desktop。托盘可直接启动 Claude，也可以用带本机代理参数的原版快捷方式手动打开。关闭 Claude 后代理继续运行。请在 `%LOCALAPPDATA%\ClaudeGuard\Transparent\settings.json` 中配置专用代理。下文的 `--tray` 和 `--start-stack` 属于旧版 TUN 模式。
 
+> [Codex 和 Claude Code 可选防护](docs/WINDOWS_TRANSPARENT.md#可选的-codex-和-claude-code-防护) 默认关闭。开启前请先保存任务并退出相关程序。
+
 > **便携安装** 在 EXE 旁放置空文件 `ClaudeGuard.portable`。此时代理配置改用同目录下的 `runtime\settings.json`，环境配置、日志和上传目录也位于 `runtime`。详见[便携目录说明](docs/WINDOWS_TRANSPARENT.md#便携目录)。
 
 > **Ubuntu 用户** 请查看 [Ubuntu 安装、专属节点与防护范围](ubuntu/README.md)。下文是 Windows 版说明。

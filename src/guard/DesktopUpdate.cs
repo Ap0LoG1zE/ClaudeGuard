@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -94,6 +95,7 @@ if ((Get-Item -LiteralPath $file).Attributes -band [IO.FileAttributes]::ReparseP
 if ((Get-FileHash -LiteralPath $file).Hash -ne $expected) {exit 16}
 $targets=[IO.Directory]::GetFiles([IO.Path]::GetDirectoryName($registered),'*.exe','AllDirectories')
 if ($targets -notcontains $registered) {exit 17}
+$targets=@($targets)+@($extra)
 $sha=[Security.Cryptography.SHA1]::Create()
 foreach ($target in $targets) {
     $key=[Text.Encoding]::UTF8.GetBytes('direct-lock:'+$target.ToLowerInvariant())
@@ -133,17 +135,20 @@ exit 0
             string hash;
             using (var sha = SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(original)).Replace("-", "");
             string policy = Convert.ToBase64String(TransparentDesktop.Utf8.GetBytes(TransparentDesktop.Rules(cfg)));
-            return CheckRegistration(cfg.Desktop) + "$expected='" + hash + "'\r\n$replacement=[Convert]::FromBase64String('" +
+            return CheckRegistration(cfg.Desktop) + CodexPackage.Check(cfg) + "$expected='" + hash + "'\r\n$replacement=[Convert]::FromBase64String('" +
                 policy + "')\r\n" + Apply;
         }
 
         void Synchronize(TransparentConfig next, byte[] original)
         {
-            if (attempted == next.Desktop)
+            string identity = TransparentDesktop.Rules(next);
+            if (attempted == identity)
                 throw new InvalidDataException("更新未授权或同步失败，请检查运行日志并重启 Guard。");
-            attempted = next.Desktop;
+            attempted = identity;
+            string command = Options + Encode(Script(next, original));
+            if (command.Length > 31000) throw new InvalidDataException("附加程序版本过多，未修改系统。");
             var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, Shell),
-                Options + Encode(Script(next, original))) {
+                command) {
                 UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden,
                 WorkingDirectory = Environment.SystemDirectory
             };
@@ -174,42 +179,64 @@ exit 0
             finally { File.Delete(tmp); }
         }
 
+        // A migration may replace only our own single-proxy policy. Other apps,
+        // endpoints, exclusion lists and transport settings are never overwritten.
+        internal static bool Owned(TransparentConfig current, object policy)
+        {
+            try
+            {
+                var root = (Dictionary<string, object>)policy;
+                var proxy = (Dictionary<string, object>)((object[])root["proxies"])[0];
+                string[] paths = ((object[])proxy["appNames"]).Cast<string>().Skip(1).ToArray();
+                return CodexPackage.ValidPaths(paths) &&
+                    TransparentDesktop.Equal(policy, StrictJson.Parse(TransparentDesktop.RulesFor(current, paths)));
+            }
+            catch (Exception) { return false; }
+        }
+
         internal TransparentConfig Refresh(TransparentConfig current, CancellationToken token, IProgress<string> progress)
         {
-            if (!IsManaged(current.Desktop)) return current;
+            if (!IsManaged(current.Desktop))
+            {
+                if (current.HasExtras) throw new InvalidDataException("附加防护需要已注册的 Claude Desktop。");
+                return current;
+            }
             string registered = Registered();
-            if (String.Equals(current.Desktop, registered, StringComparison.OrdinalIgnoreCase)) return current;
             string settings = Path.Combine(TransparentDesktop.Root, "settings.json");
             string source = TransparentDesktop.Read(settings);
             current = TransparentConfig.Parse(source);
-            string rewritten = Rewrite(source, registered);
+            bool changed = !String.Equals(current.Desktop, registered, StringComparison.OrdinalIgnoreCase);
+            string rewritten = changed ? Rewrite(source, registered) : source;
             var next = TransparentConfig.Parse(rewritten);
-            progress.Report("发现 Desktop 更新，正在同步防护规则…");
-            GuardLog.Write("Desktop update: " + PackageVersion(current.Desktop) + " -> " + PackageVersion(registered));
+            CodexPackage.Discover(next);
             string policy = Path.Combine(Programs, "ProxiFyre", "app-config.json");
             var original = File.ReadAllBytes(policy);
             object actual = StrictJson.Parse(TransparentDesktop.Utf8.GetString(original).TrimStart('\uFEFF'));
             string rules = TransparentDesktop.Rules(next);
             object desired = StrictJson.Parse(rules);
             token.ThrowIfCancellationRequested();
+            if (!changed && TransparentDesktop.Equal(actual, desired)) return next;
+            progress.Report("正在同步应用防护规则…");
+            GuardLog.Write("Synchronizing app policy, extra targets: " + next.ExtraPaths.Length);
             // Resume a completed system migration if Guard was interrupted before local commit.
             if (!TransparentDesktop.Equal(actual, desired))
             {
-                if (!TransparentDesktop.Equal(actual, StrictJson.Parse(TransparentDesktop.Rules(current))))
+                if (!Owned(current, actual))
                     throw new InvalidDataException("专用代理规则与原配置不一致，已停止自动迁移。");
                 Synchronize(next, original);
             }
             token.ThrowIfCancellationRequested();
             if (!TransparentDesktop.Equal(StrictJson.Parse(TransparentDesktop.Read(policy)), desired))
                 throw new InvalidDataException("新版代理规则复核失败。");
-            string covered = TransparentSession.Execute(Shell, Options + Encode(CheckRegistration(registered) +
+            string covered = TransparentSession.Execute(Shell, Options + Encode(CheckRegistration(registered) + CodexPackage.Check(next) +
                 "$ErrorActionPreference='Stop'\r\n" + TransparentPolicy.Query), 25000, "");
-            TransparentPolicy.Verify(registered, Array.ConvertAll(
+            TransparentPolicy.VerifyAll(next, Array.ConvertAll(
                 covered.Split(new[] {'\r','\n'}, StringSplitOptions.RemoveEmptyEntries),
                 line => Encoding.Unicode.GetString(Convert.FromBase64String(line))));
             token.ThrowIfCancellationRequested();
             Save(Path.Combine(TransparentDesktop.Root,"app-config.json"), rules, null);
-            Save(settings, rewritten, source);
+            if (changed) Save(settings, rewritten, source);
+            else if (TransparentDesktop.Read(settings) != source) throw new InvalidDataException("设置已变化，正在重读。");
             attempted = null;
             GuardLog.Write("Desktop update: rules verified, local configuration committed.");
             return next;

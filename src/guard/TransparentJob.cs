@@ -62,11 +62,17 @@ namespace ClaudeGuard
             }
         }
 
-        static IntPtr ChildEnvironment()
+        static IntPtr ChildEnvironment(int proxyPort)
         {
             var values = new System.Collections.Generic.SortedDictionary<string,string>(StringComparer.OrdinalIgnoreCase);
             foreach (System.Collections.DictionaryEntry item in Environment.GetEnvironmentVariables())
                 if (!Excluded((string)item.Key)) values[(string)item.Key] = (string)item.Value;
+            if (proxyPort > 0)
+            {
+                string endpoint = "http://127.0.0.1:" + proxyPort;
+                values["HTTP_PROXY"] = values["HTTPS_PROXY"] = endpoint;
+                values["NO_PROXY"] = "localhost,127.0.0.1,::1";
+            }
             var block = new StringBuilder();
             foreach (var item in values) block.Append(item.Key).Append('=').Append(item.Value).Append('\0');
             return Marshal.StringToHGlobalUni(block.ToString());
@@ -74,11 +80,16 @@ namespace ClaudeGuard
 
         internal Process Start(string exe, string args, string cwd)
         {
+            return StartWithProxy(exe, args, cwd, 0);
+        }
+
+        internal Process StartWithProxy(string exe, string args, string cwd, int proxyPort)
+        {
             if (handle == IntPtr.Zero) throw new ObjectDisposedException("job");
             Startup si = new Startup { size = Marshal.SizeOf(typeof(Startup)) };
             Child child;
             var cmd = new StringBuilder("\"" + exe + "\" " + args);
-            IntPtr env = ChildEnvironment();
+            IntPtr env = ChildEnvironment(proxyPort);
             try
             {
                 // CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED

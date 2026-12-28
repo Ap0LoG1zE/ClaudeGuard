@@ -187,6 +187,13 @@ try {
     if (@($items | Where-Object { $_ -is [System.Windows.Forms.ToolStripMenuItem] -and [string]$_.Text -ceq '停止' }).Count -ne 0) { throw 'Stop menu must not be present' }
     $exitItems = @($items | Where-Object { $_ -is [System.Windows.Forms.ToolStripMenuItem] -and [string]$_.Text -ceq '退出 ClaudeGuard' })
     if ($exitItems.Count -ne 1 -or -not $exitItems[0].Enabled) { throw 'Normal enabled 退出 ClaudeGuard item must be retained' }
+    # Simulate readiness updates without starting any application or network task.
+    $controller = $type.GetField('transparent', $anyInstance).GetValue($ctx)
+    $setCodex = $controller.GetType().GetMethod('SetCodex', $anyInstance)
+    $setCodex.Invoke($controller, @($true))
+    if ($menu.Items[2].Text -cne '启动 Codex' -or !$menu.Items[2].Enabled) { throw 'Codex launch unavailable after opt-in' }
+    $setCodex.Invoke($controller, @($false))
+    if ($menu.Items.Count -ne 8 -or $menu.Items[2].Enabled) { throw 'Codex launch state or menu duplication' }
     # LoadSettings remains read-only; exercise it without invoking the menu or launching any process.
     $trayType = $asm.GetType('ClaudeGuard.TransparentTray',$true)
     $read = $trayType.GetMethod('LoadSettings',[Reflection.BindingFlags]'Static,NonPublic')
