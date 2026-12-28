@@ -19,24 +19,21 @@ namespace ClaudeGuard
         int launchRequested;
         int launching;
         int codexRequested;
-        ToolStripMenuItem codexItem;
+        readonly ToolStripMenuItem codexItem = new ToolStripMenuItem("启动 Codex");
+
+        void CodexStatus(string state)
+        {
+            codexItem.Enabled = state.Length == 0;
+            codexItem.Tag = state;
+            codexItem.AccessibleDescription = state;
+            codexItem.ToolTipText = state;
+            codexItem.Invalidate();
+        }
 
         void SetCodex(bool enabled)
         {
-            if (codexItem == null)
-            {
-                codexItem = new ToolStripMenuItem("启动 Codex") {
-                    AutoSize = start.AutoSize, Size = start.Size, Margin = start.Margin, Padding = start.Padding
-                };
-                codexItem.Click += delegate {
-                    codexItem.Enabled = false;
-                    Interlocked.Exchange(ref codexRequested, 1);
-                };
-                start.Owner.Items.Insert(start.Owner.Items.IndexOf(start) + 1, codexItem);
-            }
-            codexItem.Enabled = enabled;
+            CodexStatus(enabled ? "" : "已接管");
         }
-
         internal bool Busy { get { lock (sync) return active != null; } }
 
         internal TransparentTray(ContextMenuStrip menu, Action<string,bool> status, SynchronizationContext context = null)
@@ -47,6 +44,13 @@ namespace ClaudeGuard
             start.Enabled = false;
             start.Click += delegate { RequestStart(); };
             menu.Items.Add(start);
+            CodexStatus("未就绪");
+            codexItem.Click += delegate {
+                if (!codexItem.Enabled) return;
+                CodexStatus("启动中…");
+                Interlocked.Exchange(ref codexRequested, 1);
+            };
+            menu.Items.Add(codexItem);
         }
 
         // Loading is read-only. Only a verified package upgrade can migrate the Desktop field.
@@ -109,6 +113,8 @@ namespace ClaudeGuard
                     {
                         TransparentConfig cfg = LoadSettings();
                         if (TransparentDesktop.Admin()) throw new InvalidDataException("请以普通用户身份运行 ClaudeGuard。");
+                        bool protectCodex = cfg.ProtectCodex;
+                        PostUi(delegate { CodexStatus(protectCodex ? "检查中…" : "未启用"); });
                         cfg = updates.Refresh(cfg, token, progress);
                         EnsureService(cfg, token).GetAwaiter().GetResult();
                         token.ThrowIfCancellationRequested();
@@ -192,11 +198,7 @@ namespace ClaudeGuard
             Interlocked.Exchange(ref launchRequested, 0);
             Interlocked.Exchange(ref launching, 0);
             Interlocked.Exchange(ref codexRequested, 0);
-            PostUi(delegate {
-                if (codexItem == null) return;
-                codexItem.Dispose();
-                codexItem = null;
-            });
+            PostUi(delegate { if (!codexItem.IsDisposed) CodexStatus("未就绪"); });
         }
 
         void PostUi(Action action)

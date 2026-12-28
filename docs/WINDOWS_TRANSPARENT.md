@@ -16,7 +16,7 @@
 
 ## 可选的 Codex 和 Claude Code 防护
 
-这两项功能默认关闭。现有配置无需修改。它们依赖已注册的 Claude Desktop、专用 ProxiFyre 和同一套 Mihomo。以下两个布尔字段可独立放在 `settings.json` 顶层。
+这两项功能默认关闭。现有配置无需修改。透明代理托盘固定显示“启动 Codex”。防护未开启或检查未通过时该项不可点击。启用后，Guard 约每 350 毫秒按完整路径查找当前会话内的 Codex 桌面程序和内置 CLI，接管后显示“已接管”。它们依赖已注册的 Claude Desktop、专用 ProxiFyre 和同一套 Mihomo。以下两个布尔字段可独立放在 `settings.json` 顶层。
 
 | 字段 | 默认值 | 开启后匹配的程序 |
 |---|---|---|

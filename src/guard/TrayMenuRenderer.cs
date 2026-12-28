@@ -99,6 +99,9 @@ namespace ClaudeGuard
                 TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, rect, color, flags | TextFormatFlags.Right);
                 return;
             }
+            string state = e.Item.Tag as string;
+            if (!String.IsNullOrEmpty(state))
+                TextRenderer.DrawText(e.Graphics, state, e.TextFont, rect, Secondary, flags | TextFormatFlags.Right);
             TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, rect, e.Item.Enabled ? Primary : Secondary, flags);
         }
 

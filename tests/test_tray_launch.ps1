@@ -159,41 +159,32 @@ try {
 
     $items = @()
     for ($i = 0; $i -lt $menu.Items.Count; $i++) { $items += $menu.Items[$i] }
-    $firstFileTool = 3
-    $tools = $items[3]
+    $firstFileTool = 4
+    $tools = $items[4]
     if ($tools.Text -cne '上传工具' -or $tools.DropDownItems.Count -ne 6) { throw 'Missing upload submenu' }
     $entries = @($tools.DropDownItems | Where-Object { $_ -is [Windows.Forms.ToolStripMenuItem] } | ForEach-Object { $_.Text })
     if (($entries -join '|') -cne '清理文件…|清理文件夹…|打开安全上传区|打开收件箱|打开隔离区') { throw 'Missing file actions' }
-    if ($items.Count -ne 7 -or $items[4].Text -cne '运行日志' -or $items[5] -isnot [Windows.Forms.ToolStripSeparator]) { throw 'Unexpected top-level menu' }
+    if ($items.Count -ne 8 -or $items[5].Text -cne '运行日志' -or $items[6] -isnot [Windows.Forms.ToolStripSeparator]) { throw 'Unexpected top-level menu' }
     $prefix = @($items[0..($firstFileTool - 1)])
     $status = $prefix[0]
     if ($status -is [System.Windows.Forms.ToolStripSeparator] -or $status -isnot [System.Windows.Forms.ToolStripMenuItem]) { throw 'First tray item must be the status item' }
     if ([string]::IsNullOrWhiteSpace([string]$status.Text)) { throw 'Status item must have non-empty text' }
     if ($status.Enabled) { throw 'Status item must be disabled' }
-    $actions = @()
-    $separators = 0
-    for ($i = 1; $i -lt $prefix.Count; $i++) {
-        $item = $prefix[$i]
-        if ($item -is [System.Windows.Forms.ToolStripSeparator]) { $separators++; continue }
-        if ($item -isnot [System.Windows.Forms.ToolStripMenuItem]) { throw ('Unexpected tray item before file tools: ' + $item.GetType().Name) }
-        if ([string]$item.Text -cne '启动 Claude Desktop') { throw ('Unexpected tray action before file tools: ' + $item.Text) }
-        $actions += $item
-    }
-    if ($actions.Count -ne 1 -or [string]$actions[0].Text -cne '启动 Claude Desktop') {
-        throw ('Before file tools expected only 启动 Claude Desktop; got: ' + (($actions | ForEach-Object { [string]$_.Text }) -join ', '))
-    }
-    if ($actions[0].Enabled) { throw '启动 Claude Desktop must stay disabled until ready' }
-    if ($separators -ne 1) { throw ('Expected one separator after the launch action; got ' + $separators) }
+    if ($items[1].Text -cne '启动 Claude Desktop' -or $items[1].Enabled) { throw 'Expected disabled Desktop action' }
+    if ($items[2].Text -cne '启动 Codex' -or $items[2].Enabled) { throw 'Expected disabled Codex action' }
+    if ($items[3] -isnot [Windows.Forms.ToolStripSeparator]) { throw 'Missing launch group separator' }
     if (@($items | Where-Object { $_ -is [System.Windows.Forms.ToolStripMenuItem] -and [string]$_.Text -ceq '停止' }).Count -ne 0) { throw 'Stop menu must not be present' }
     $exitItems = @($items | Where-Object { $_ -is [System.Windows.Forms.ToolStripMenuItem] -and [string]$_.Text -ceq '退出 ClaudeGuard' })
     if ($exitItems.Count -ne 1 -or -not $exitItems[0].Enabled) { throw 'Normal enabled 退出 ClaudeGuard item must be retained' }
     # Simulate readiness updates without starting any application or network task.
     $controller = $type.GetField('transparent', $anyInstance).GetValue($ctx)
     $setCodex = $controller.GetType().GetMethod('SetCodex', $anyInstance)
+    $controller.GetType().GetMethod('CodexStatus', $anyInstance).Invoke($controller, @('未启用'))
+    if ($menu.Items[2].Enabled -or $menu.Items[2].Tag -cne '未启用') { throw 'Inactive Codex action is unsafe' }
     $setCodex.Invoke($controller, @($true))
     if ($menu.Items[2].Text -cne '启动 Codex' -or !$menu.Items[2].Enabled) { throw 'Codex launch unavailable after opt-in' }
     $setCodex.Invoke($controller, @($false))
-    if ($menu.Items.Count -ne 8 -or $menu.Items[2].Enabled) { throw 'Codex launch state or menu duplication' }
+    if ($menu.Items.Count -ne 8 -or $menu.Items[2].Tag -cne '已接管' -or $menu.Items[2].Enabled) { throw 'Codex launch state or menu duplication' }
     # LoadSettings remains read-only; exercise it without invoking the menu or launching any process.
     $trayType = $asm.GetType('ClaudeGuard.TransparentTray',$true)
     $read = $trayType.GetMethod('LoadSettings',[Reflection.BindingFlags]'Static,NonPublic')
