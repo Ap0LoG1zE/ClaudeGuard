@@ -44,7 +44,7 @@ foreach($mask in 0,1,2,3) {
     if($config.GetProperty('ProtectCodex',$inst).GetValue($cfg,$null) -ne [bool]($mask -band 1)){throw 'Codex detection failed'}
     if($config.GetProperty('ProtectClaudeCode',$inst).GetValue($cfg,$null) -ne [bool]($mask -band 2)){throw 'Code detection failed'}
     $mihomo=$config.GetProperty('MihomoJson',$inst).GetValue($cfg,$null)|ConvertFrom-Json
-    if([bool]$mihomo.'mixed-port' -ne [bool]$mask){throw 'Listener mismatch'}
+    if([bool]$mihomo.'mixed-port' -ne $true){throw 'Listener mismatch'}
 }
 $initial=$update.GetMethod('InitialScript',$static).Invoke($null,@($cfg))
 $parseErrors=$null

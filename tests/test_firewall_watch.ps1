@@ -14,6 +14,11 @@ function Assert-Rejected($fw) {
     throw 'Expected changed firewall policy to be rejected'
 }
 $probe.Invoke($null,@([MockFirewall]::new(),$expected))
+$fw=[MockFirewall]::new()
+$fw.LocalPolicyModifyState=2
+$probe.Invoke($null,@($fw,$expected))
+$fw.LocalPolicyModifyState=3
+Assert-Rejected $fw
 $bad=@{Enabled=$false;Direction=1;Action=1;Profiles=3;Protocol=6;LocalPorts='80';RemotePorts='443';LocalAddresses='127.0.0.1';RemoteAddresses='10.0.0.1';ServiceName='Test';InterfaceTypes='Wireless';ApplicationName='C:\Other.exe';LocalPolicyModifyState=1}
 foreach($key in $bad.Keys){$fw=[MockFirewall]::new();$fw.$key=$bad[$key];Assert-Rejected $fw}
 foreach($profile in 1,2,4){$fw=[MockFirewall]::new();$fw.FirewallEnabled[$profile]=$false;Assert-Rejected $fw}

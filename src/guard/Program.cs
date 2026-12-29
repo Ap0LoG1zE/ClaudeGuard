@@ -20,9 +20,20 @@ namespace ClaudeGuard
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         static extern bool SetProcessDPIAware();
 
+        internal const string ClaudeEvent = @"Local\ClaudeGuard.Launch.Claude";
+        internal const string CodexEvent = @"Local\ClaudeGuard.Launch.Codex";
+
+        internal static string LaunchEvent(string[] args)
+        {
+            if (args.Length != 2 || args[0] != "--launch") return null;
+            return args[1] == "claude" ? ClaudeEvent : args[1] == "codex" ? CodexEvent : null;
+        }
+
         [STAThread]
         public static int Main(string[] args)
         {
+            string launch = LaunchEvent(args);
+            if (Array.IndexOf(args, "--launch") >= 0 && launch == null) return 2;
             if (Array.Exists(args, a => String.Equals(a, "--transparent", StringComparison.OrdinalIgnoreCase)))
                 return args[0] == "--transparent" ? TransparentDesktop.Run(args) : 2;
             if (args.Length > 0 && args[0].StartsWith("--cg-", StringComparison.Ordinal)) return 2;
@@ -115,12 +126,34 @@ namespace ClaudeGuard
             {
                 if (!created)
                 {
+                    if (launch != null)
+                    {
+                        for (int n = 0; n < 20; n++)
+                        {
+                            EventWaitHandle signal;
+                            if (EventWaitHandle.TryOpenExisting(launch, out signal))
+                            {
+                                using (signal) signal.Set();
+                                return 0;
+                            }
+                            Thread.Sleep(50);
+                        }
+                        MessageBox.Show("请先保存工作，退出旧版 Guard 后再使用专用快捷方式。", "ClaudeGuard");
+                        return 2;
+                    }
                     show.Set();
                     return 0;
                 }
-                var tray = new TrayContext(cfg, args.Length == 0, show);
-                tray.QueueStartup();
-                Application.Run(tray);
+                bool proxy = args.Length == 0 || launch != null;
+                using (var claude = proxy ? new EventWaitHandle(false, EventResetMode.AutoReset, ClaudeEvent) : null)
+                using (var codex = proxy ? new EventWaitHandle(false, EventResetMode.AutoReset, CodexEvent) : null)
+                {
+                    var tray = new TrayContext(cfg, proxy, show);
+                    tray.SetLaunchEvents(claude, codex);
+                    if (launch != null) (launch == ClaudeEvent ? claude : codex).Set();
+                    tray.QueueStartup();
+                    Application.Run(tray);
+                }
             }
             return 0;
         }

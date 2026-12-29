@@ -47,7 +47,7 @@ try {
         $parsed = $asm.GetType('ClaudeGuard.StrictJson').GetMethod('Parse',$flags).Invoke($null,@([string]$json))
         if (!$update.GetMethod('Owned',$flags).Invoke($null,@($cfg,$parsed))) {throw 'Own policy rejected'}
         $mixed = $cfgType.GetProperty('MihomoJson',$instance).GetValue($cfg,$null) | ConvertFrom-Json
-        if ([bool]$mixed.'mixed-port' -ne [bool]$mask) {throw 'Wrong proxy listener'}
+        if ([bool]$mixed.'mixed-port' -ne $true) {throw 'Wrong proxy listener'}
         $verify.Invoke($null,@($cfg,[string[]]$names))
         foreach ($omit in $names) {
             $partial = [string[]]@($names | Where-Object {$_ -ne $omit})

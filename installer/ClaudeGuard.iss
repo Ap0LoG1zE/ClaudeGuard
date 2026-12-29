@@ -2,8 +2,8 @@
 [Setup]
 AppId=Ap0LoG1zE.ClaudeGuard
 AppName=ClaudeGuard
-AppVersion=0.3.2
-VersionInfoVersion=0.3.2.0
+AppVersion=0.3.3
+VersionInfoVersion=0.3.3.0
 AppPublisher=Ap0LoG1zE
 AppPublisherURL=https://github.com/Ap0LoG1zE/ClaudeGuard
 DefaultDirName={localappdata}\Programs\ClaudeGuard
@@ -19,7 +19,7 @@ OutputBaseFilename=ClaudeGuard-Smoke
 Uninstallable=no
 UsePreviousAppDir=no
 #else
-OutputBaseFilename=ClaudeGuard-0.3.2-win-x64-Setup
+OutputBaseFilename=ClaudeGuard-0.3.3-win-x64-Setup
 #endif
 SetupIconFile=..\assets\claude-white.ico
 UninstallDisplayIcon={app}\ClaudeGuard.exe
@@ -39,7 +39,12 @@ FinishedLabel=安装完成。请先编辑 runtime\settings.json 中的节点、�
 FinishedLabelNoIcons=安装完成。请先核对 runtime\settings.json 和 runtime\config.json，再启动 ClaudeGuard。
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"
+Name: "guardlaunch"; Description: "创建 Claude 和 Codex 专用桌面快捷方式（先检查防护再启动）"
 [Files]
+#ifdef Offline
+Source: "..\dist\setup-tools\mihomo.zip"; Flags: dontcopy nocompression
+Source: "..\dist\setup-tools\prox.exe"; DestName: "ProxiFyre-setup.exe"; Flags: dontcopy nocompression
+#endif
 Source: "{#Stage}\Prepare.exe"; Flags: dontcopy
 Source: "..\docs\transparent.example.json"; Flags: dontcopy
 Source: "..\docs\environment.example.json"; Flags: dontcopy
@@ -57,6 +62,8 @@ Source: "..\docs\WINDOWS_TRANSPARENT.md"; DestDir: "{app}\docs"
 Source: "..\skills\claude-local-env\*"; DestDir: "{app}\skills\claude-local-env"; Flags: recursesubdirs
 #ifndef Smoke
 [Icons]
+Name: "{userdesktop}\Claude (Guard)"; Filename: "{app}\ClaudeGuard.exe"; Parameters: "--launch claude"; WorkingDir: "{app}"; Tasks: guardlaunch
+Name: "{userdesktop}\Codex (Guard)"; Filename: "{app}\ClaudeGuard.exe"; Parameters: "--launch codex"; WorkingDir: "{app}"; Tasks: guardlaunch
 Name: "{userprograms}\ClaudeGuard"; Filename: "{app}\ClaudeGuard.exe"; WorkingDir: "{app}"
 Name: "{userdesktop}\ClaudeGuard"; Filename: "{app}\ClaudeGuard.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 #endif
@@ -142,14 +149,22 @@ begin
     or (RecoveryAction(False, True, False) <> 1) or (RecoveryAction(False, False, True) <> 1)
     or (RecoveryAction(False, False, False) <> 2) then RaiseException('Invalid recovery decision');
 #endif
+#ifndef Offline
   Downloads.Clear;
   Downloads.Add('https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-amd64-v1-v1.19.36.zip','mihomo.zip',CoreHash);
   if Missing then
     Downloads.Add('https://github.com/wiresock/proxifyre/releases/download/v2.13.1/ProxiFyre-2.13.1-win-x64-setup.exe','ProxiFyre-setup.exe',ProxyHash);
   Downloads.Show;
+#endif
   try
     try
+#ifdef Offline
+      ExtractTemporaryFile('mihomo.zip');
+      if CompareText(GetSHA256OfFile(Temp + '\mihomo.zip'), CoreHash) <> 0 then RaiseException('Mihomo 校验失败');
+      if Missing then ExtractTemporaryFile('ProxiFyre-setup.exe');
+#else
       Downloads.Download;
+#endif
       ExtractTemporaryFile('Prepare.exe');
       ExtractTemporaryFile('transparent.example.json');
       ExtractTemporaryFile('environment.example.json');
@@ -178,13 +193,15 @@ begin
       Result := GetExceptionMessage;
     end;
   finally
+#ifndef Offline
     Downloads.Hide;
+#endif
   end;
 end;
 
 function UpdateReadyMemo(Space, NewLine, A, B, C, D, E, F: String): String;
 begin
   Result := B + NewLine + F + NewLine + NewLine + '安装 Guard、专用 Mihomo 和文件清理器。请选用仅你自己可写的目录，并退出旧版 Guard。' +
-    NewLine + NewLine + '需要联网。缺少专用服务时会调用 ProxiFyre 官方安装包，安装系统服务、网络驱动及所需运行库，可能要求管理员权限或重启。已有服务必须专供 Guard 使用。' +
+    NewLine + NewLine + '在线版需要联网下载组件。缺少专用服务时会调用 ProxiFyre 官方安装包，安装系统服务、网络驱动及所需运行库，可能要求管理员权限或重启。已有服务必须专供 Guard 使用。' +
     NewLine + NewLine + '首次运行 Guard 可能写入常驻出站封锁。卸载会保留配置、用户文件、服务、驱动和防火墙规则。';
 end;

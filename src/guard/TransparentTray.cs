@@ -21,13 +21,16 @@ namespace ClaudeGuard
         int codexRequested;
         readonly ToolStripMenuItem codexItem = new ToolStripMenuItem("启动 Codex");
 
-        void CodexStatus(string state)
+        void CodexStatus(string state) { ItemStatus(codexItem, state); }
+
+        static void ItemStatus(ToolStripMenuItem item, string state)
         {
-            codexItem.Enabled = state.Length == 0;
-            codexItem.Tag = state;
-            codexItem.AccessibleDescription = state;
-            codexItem.ToolTipText = state;
-            codexItem.Invalidate();
+            item.Enabled = state.Length == 0;
+            if (item.Enabled) state = "可启动";
+            item.Tag = state;
+            item.AccessibleDescription = state;
+            item.ToolTipText = state;
+            item.Invalidate();
         }
 
         void SetCodex(bool enabled)
@@ -41,7 +44,7 @@ namespace ClaudeGuard
             report = status;
             ui = context ?? SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
             start = new ToolStripMenuItem("启动 Claude Desktop");
-            start.Enabled = false;
+            ItemStatus(start, "未就绪");
             start.Click += delegate { RequestStart(); };
             menu.Items.Add(start);
             CodexStatus("未就绪");
@@ -96,7 +99,8 @@ namespace ClaudeGuard
                 if (active != null) return;
                 var cts = new CancellationTokenSource();
                 active = cts;
-                start.Enabled = false;
+                ItemStatus(start, "检查中…");
+                CodexStatus("检查中…");
                 report("正在启动后台防护…", false);
                 worker = Task.Run(delegate { RunLoop(cts); });
             }
@@ -106,36 +110,53 @@ namespace ClaudeGuard
         {
             CancellationToken token = cts.Token;
             var updates = new DesktopUpdate();
+            var jobs = new ClientJobs();
             IProgress<string> progress = new UiProgress(ui, OnProgress);
             try
             {
+                bool refreshRequired = false;
                 while (!token.IsCancellationRequested)
                 {
+                    bool skipProbe = refreshRequired;
+                    refreshRequired = false;
+                    TransparentConfig running = null;
                     try
                     {
                         string source = ReadSettings();
                         TransparentConfig cfg = TransparentConfig.Parse(source);
                         if (TransparentDesktop.Admin()) throw new InvalidDataException("请以普通用户身份运行 ClaudeGuard。");
-                        PostUi(delegate { CodexStatus("检查中…"); });
+                        PostUi(delegate { ItemStatus(start, "检查中…"); CodexStatus("检查中…"); });
                         progress.Report("核对应用版本、物理网卡、服务和防火墙…");
                         var elapsed = Stopwatch.StartNew();
-                        var prepared = TransparentSession.TryPrepare(cfg);
+                        var prepared = skipProbe ? null : TransparentSession.TryPrepare(cfg);
                         token.ThrowIfCancellationRequested();
                         if (prepared != null && ReadSettings() != source) prepared = null;
                         if (prepared == null)
                         {
-                            cfg = updates.Refresh(LoadSettings(), token, progress);
+                            cfg = updates.Refresh(LoadSettings(), token, progress, out prepared, skipProbe);
                             EnsureService(cfg, token).GetAwaiter().GetResult();
                         }
                         else requestedServiceStart = false;
                         GuardLog.Write("Startup local " + (prepared == null ? "refresh" : prepared.QuickLocks ? "quick" : "full") +
                             " elapsedMs=" + elapsed.ElapsedMilliseconds);
                         if (!cfg.ProtectCodex)
+                        {
+                            Interlocked.Exchange(ref codexRequested, 0);
                             PostUi(delegate { CodexStatus(cfg.AutoCodex ? "未安装" : "未启用"); });
+                        }
                         token.ThrowIfCancellationRequested();
+                        AppProxy.Sync(cfg);
+                        running = cfg;
                         TransparentSession.Run(cfg, false, token, progress, TakeLaunchRequest,
                             () => Interlocked.Exchange(ref codexRequested, 0) != 0,
-                            enabled => PostUi(delegate { if (!token.IsCancellationRequested) SetCodex(enabled); }), prepared);
+                            (enabled, outside) => PostUi(delegate {
+                                if (token.IsCancellationRequested) return;
+                                if (outside)
+                                {
+                                    CodexStatus("等待退出");
+                                }
+                                else SetCodex(enabled);
+                            }), prepared, jobs);
                         if (token.IsCancellationRequested) break;
                         ClearLaunchState();
                         PostUi(delegate { start.Enabled = false; report("后台防护已停止，正在重试…", false); });
@@ -149,6 +170,16 @@ namespace ClaudeGuard
                     catch (InvalidDataException e)
                     {
                         ClearLaunchState();
+                        // A disappearing CLI during a package update already invalidates
+                        // the fast path. Go straight to discovery once, then back off on errors.
+                        if (!skipProbe && running != null && (!File.Exists(running.Desktop) ||
+                            Array.Exists(running.ExtraPaths, path => !File.Exists(path))))
+                        {
+                            refreshRequired = true;
+                            GuardLog.Write("Refresh: " + e.Message);
+                            PostUi(delegate { start.Enabled = false; report("正在同步应用更新…", false); });
+                            continue;
+                        }
                         string message = e.Message;
                         GuardLog.Write("Protection: " + message);
                         PostUi(delegate { start.Enabled = false; report(message, true); });
@@ -163,6 +194,7 @@ namespace ClaudeGuard
             }
             finally
             {
+                jobs.Dispose();
                 ClearLaunchState();
                 lock (sync)
                 {
@@ -178,6 +210,11 @@ namespace ClaudeGuard
 
         void OnProgress(string text)
         {
+            if (TransparentSession.IsHandoff(text) || text == TransparentSession.Paused)
+            {
+                report(text, false);
+                return;
+            }
             bool ready = text == TransparentSession.Ready;
             bool attached = text == TransparentSession.Attached;
             if (attached)
@@ -189,15 +226,33 @@ namespace ClaudeGuard
             {
                 Interlocked.Exchange(ref launching, 0);
             }
-            start.Enabled = ready && Volatile.Read(ref launchRequested) == 0 && Volatile.Read(ref launching) == 0;
+            string state = attached ? "已接管" : text == TransparentSession.ExternalDesktop ? "等待退出" : "检查中…";
+            if (ready) state = Volatile.Read(ref launchRequested) == 0 && Volatile.Read(ref launching) == 0 ? "" : "启动中…";
+            ItemStatus(start, state);
             report(text, false);
+        }
+
+        // Consumed only by Supervise after successful checks. Failed startup clears both requests.
+        internal void QueueShortcut(bool codex)
+        {
+            if (codex)
+            {
+                string state = codexItem.Tag as string;
+                if (state == "未安装" || state == "未启用")
+                {
+                    report("请先安装并启用 Codex 防护。", true);
+                    return;
+                }
+                Interlocked.Exchange(ref codexRequested, 1);
+            }
+            else Interlocked.Exchange(ref launchRequested, 1);
         }
 
         void RequestStart()
         {
             if (!start.Enabled) return;
             if (Interlocked.CompareExchange(ref launchRequested, 1, 0) != 0) return;
-            start.Enabled = false;
+            ItemStatus(start, "启动中…");
             report("正在请求启动 Claude Desktop…", false);
         }
 
@@ -213,7 +268,7 @@ namespace ClaudeGuard
             Interlocked.Exchange(ref launchRequested, 0);
             Interlocked.Exchange(ref launching, 0);
             Interlocked.Exchange(ref codexRequested, 0);
-            PostUi(delegate { if (!codexItem.IsDisposed) CodexStatus("未就绪"); });
+            PostUi(delegate { if (!codexItem.IsDisposed) CodexStatus("未就绪"); if (!start.IsDisposed) ItemStatus(start, "未就绪"); });
         }
 
         void PostUi(Action action)

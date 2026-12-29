@@ -67,6 +67,20 @@ if (![IO.File]::Exists($registered)) {exit 12}
         static string Encode(string value) { return Convert.ToBase64String(Encoding.Unicode.GetBytes(value)); }
         const string Shell = @"WindowsPowerShell\v1.0\powershell.exe";
         const string Options = "-NoProfile -NonInteractive -EncodedCommand ";
+        // Runs before every elevated command. Only the trusted Windows PowerShell
+        // home is used for module discovery; user-writable module paths are never
+        // consulted and module auto-loading is disabled before explicit imports.
+        const string ModuleGuard = @"
+$env:PSModulePath=[IO.Path]::Combine($PSHOME,'Modules')
+$PSModuleAutoLoadingPreference='None'
+$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+foreach($m in 'Microsoft.PowerShell.Management','Microsoft.PowerShell.Utility','Microsoft.PowerShell.Security','CimCmdlets','NetSecurity','Appx'){
+Import-Module -Name ([IO.Path]::Combine($PSHOME,'Modules\'+$m+'\'+$m+'.psd1')) -ErrorAction Stop
+}
+[IO.Directory]::SetCurrentDirectory($PSHOME)
+Set-Location -LiteralPath $PSHOME
+";
 
         internal static string Registered()
         {
@@ -75,6 +89,67 @@ if (![IO.File]::Exists($registered)) {exit 12}
             var path = Encoding.Unicode.GetString(Convert.FromBase64String(output));
             if (!IsManaged(path)) throw new InvalidDataException("无法核对 Desktop 安装位置。");
             return path;
+        }
+
+        static string BuildDiscoveryScript(TransparentConfig cfg, bool inventory, bool includeLocks)
+        {
+            StringBuilder script = new StringBuilder();
+            script.Append(Discover);
+            if (inventory) script.Append(CodexPackage.DiscoveryInventory(cfg));
+            script.Append("('CG-REG:'+[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($registered)))\r\n");
+            if (inventory)
+                script.Append("('CG-EXTRA:'+[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(($extra -join '|'))))\r\n");
+            else
+                script.Append("'CG-EXTRA:'\r\n");
+            if (includeLocks)
+            {
+                script.Append("'CG-LOCKS-BEGIN'\r\n");
+                script.Append(TransparentPolicy.Query);
+                script.Append("\r\n'CG-LOCKS-END'\r\n");
+            }
+            return script.ToString();
+        }
+
+        static void ParseDiscoveryResult(string output, bool expectLocks, out string registered,
+            out string extraEncoded, out string[] lockPaths)
+        {
+            string[] lines = (output ?? "").Split(new[] {'\r', '\n'}, StringSplitOptions.RemoveEmptyEntries);
+            if (lines.Length < 2 || !lines[0].StartsWith("CG-REG:", StringComparison.Ordinal) ||
+                !lines[1].StartsWith("CG-EXTRA:", StringComparison.Ordinal))
+                throw new InvalidDataException("无法核对 Desktop 安装位置。");
+            try
+            {
+                registered = Encoding.Unicode.GetString(Convert.FromBase64String(lines[0].Substring(7)));
+            }
+            catch (Exception)
+            {
+                throw new InvalidDataException("无法核对 Desktop 安装位置。");
+            }
+            extraEncoded = lines[1].Substring(9);
+            lockPaths = null;
+            int cursor = 2;
+            if (cursor < lines.Length && lines[cursor] == "CG-LOCKS-BEGIN")
+            {
+                int end = cursor + 1;
+                while (end < lines.Length && lines[end] != "CG-LOCKS-END") end++;
+                if (end >= lines.Length) throw new InvalidDataException("无法核对 Windows 常驻防火墙规则。");
+                List<string> locked = new List<string>();
+                for (int i = cursor + 1; i < end; i++)
+                {
+                    try
+                    {
+                        locked.Add(Encoding.Unicode.GetString(Convert.FromBase64String(lines[i])));
+                    }
+                    catch (Exception)
+                    {
+                        throw new InvalidDataException("无法核对 Windows 常驻防火墙规则。");
+                    }
+                }
+                lockPaths = locked.ToArray();
+                cursor = end + 1;
+            }
+            if (cursor != lines.Length || (expectLocks && lockPaths == null))
+                throw new InvalidDataException("无法核对 Windows 常驻防火墙规则。");
         }
 
         internal static string CheckRegistration(string path)
@@ -261,12 +336,13 @@ exit 0
 
         static void Elevate(string script)
         {
-            string command = Options + Encode(script);
+            string command = Options + Encode(ModuleGuard + script);
             if (command.Length > 31000) throw new InvalidDataException("附加程序版本过多，未修改系统。");
+            string home = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0");
             var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, Shell),
                 command) {
                 UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden,
-                WorkingDirectory = Environment.SystemDirectory
+                WorkingDirectory = home
             };
             try
             {
@@ -314,9 +390,17 @@ exit 0
             catch (Exception) { return false; }
         }
 
-        void EnsureLocks(TransparentConfig next, CancellationToken token, IProgress<string> progress)
+        void EnsureLocks(TransparentConfig next, CancellationToken token, IProgress<string> progress, string[] prefetchedLocks)
         {
-            bool repaired = RepairLocks(next, () => ReadLocks(next), delegate {
+            bool firstRead = true;
+            bool repaired = RepairLocks(next, delegate {
+                if (firstRead && prefetchedLocks != null)
+                {
+                    firstRead = false;
+                    return prefetchedLocks;
+                }
+                return ReadLocks(next);
+            }, delegate {
                 token.ThrowIfCancellationRequested();
                 progress.Report("正在补齐 Windows 防火墙规则…");
                 Synchronize(next, null);
@@ -325,29 +409,56 @@ exit 0
             attempted = null;
         }
 
-        internal TransparentConfig Refresh(TransparentConfig current, CancellationToken token, IProgress<string> progress)
+        internal TransparentConfig Refresh(TransparentConfig current, CancellationToken token, IProgress<string> progress,
+            out TransparentSession prepared, bool knownPathChange)
         {
+            prepared = null;
             if (!IsManaged(current.Desktop))
             {
                 if (current.HasExtras) throw new InvalidDataException("附加防护需要已注册的 Claude Desktop。");
                 return current;
             }
-            string registered = Registered();
+            Stopwatch timer = Stopwatch.StartNew();
+            long lastMark = 0;
+            Action<string> timing = delegate(string phase) {
+                long now = timer.ElapsedMilliseconds;
+                long delta = now - lastMark;
+                lastMark = now;
+                GuardLog.Write("Desktop update timing: " + phase + " deltaMs=" + delta + " totalMs=" + now);
+            };
             string settings = Path.Combine(TransparentDesktop.Root, "settings.json");
             string source = TransparentDesktop.Read(settings);
             current = TransparentConfig.Parse(source);
+            timing("settings");
+            string policy = Path.Combine(Programs, "ProxiFyre", "app-config.json");
+            string marker = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ClaudeGuard.initial");
+            bool freshStart = File.Exists(marker) && GuardPaths.PortableRuntime != null && !File.Exists(policy);
+            // A migration necessarily audits locks after synchronizing. On a known path
+            // change avoid prefetching the stale set. EnsureLocks reads on demand if needed.
+            bool includeLocks = !freshStart && !knownPathChange && File.Exists(current.Desktop);
+            bool inventory = IsManaged(current.Desktop) && CodexPackage.DiscoveryRequired(current);
+            token.ThrowIfCancellationRequested();
+            int discoveryTimeout = inventory ? 45000 : (includeLocks ? 30000 : 15000);
+            string discovered = TransparentSession.Execute(Shell, Options +
+                Encode(BuildDiscoveryScript(current, inventory, includeLocks)), discoveryTimeout, "");
+            string registered, extraEncoded;
+            string[] prefetchedLocks;
+            ParseDiscoveryResult(discovered, includeLocks, out registered, out extraEncoded, out prefetchedLocks);
+            if (!IsManaged(registered)) throw new InvalidDataException("无法核对 Desktop 安装位置。");
+            timing("discovery combined extras=" + (inventory ? 1 : 0) + " locks=" + (includeLocks ? 1 : 0));
             bool changed = !String.Equals(current.Desktop, registered, StringComparison.OrdinalIgnoreCase);
             string rewritten = changed ? Rewrite(source, registered) : source;
-            var next = TransparentConfig.Parse(rewritten);
-            CodexPackage.Discover(next);
-            string policy = Path.Combine(Programs, "ProxiFyre", "app-config.json");
+            var next = changed ? TransparentConfig.Parse(rewritten) : current;
+            if (inventory) CodexPackage.ApplyDiscovery(next, extraEncoded);
+            else CodexPackage.Discover(next);
+            timing("rewrite-inventory");
             string rules = TransparentDesktop.Rules(next);
             object desired = StrictJson.Parse(rules);
             token.ThrowIfCancellationRequested();
             progress.Report("正在核对 Windows 常驻防火墙规则…");
-            // Only an installer-provisioned dedicated service may receive its first policy.
-            string marker = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ClaudeGuard.initial");
             bool initializationPending = File.Exists(marker) && GuardPaths.PortableRuntime != null;
+            bool freshInitialized = false;
+            // Only an installer-provisioned dedicated service may receive its first policy.
             if (initializationPending && !File.Exists(policy))
             {
                 string identity = rules;
@@ -363,6 +474,8 @@ exit 0
                     File.Delete(marker);
                     initializationPending = false;
                     attempted = null;
+                    freshInitialized = true;
+                    timing("initial-sync");
                 }
                 catch
                 {
@@ -382,27 +495,44 @@ exit 0
             {
                 if (!(e is IOException || e is InvalidDataException || e is UnauthorizedAccessException ||
                     e is DecoderFallbackException)) throw;
-                EnsureLocks(next, token, progress);
+                EnsureLocks(next, token, progress, prefetchedLocks);
+                timing("locks");
                 throw new InvalidDataException("已核对常驻封锁，无法读取专用代理规则。");
             }
+            timing("policy-read");
             // Resume a completed system migration if Guard was interrupted before local commit.
             if (!TransparentDesktop.Equal(actual, desired))
             {
                 if (!Owned(next, actual))
                 {
-                    EnsureLocks(next, token, progress);
+                    EnsureLocks(next, token, progress, prefetchedLocks);
+                    timing("locks");
                     throw new InvalidDataException("专用代理规则与原配置不一致，已停止自动迁移。");
                 }
                 progress.Report("正在同步应用路径和防护规则…");
                 Synchronize(next, original);
-                VerifyLocks(next);
+                timing("sync");
+                token.ThrowIfCancellationRequested();
+                prepared = TransparentSession.VerifyMigration(next);
+                timing("verify");
             }
             else
             {
                 if (initializationPending)
-                    RecoverInitialization(next, original, rules, policy, marker, token, progress);
-                else EnsureLocks(next, token, progress);
-                if (!changed && TransparentDesktop.Read(settings) == source) return next;
+                {
+                    RecoverInitialization(next, original, rules, policy, marker, token, progress, prefetchedLocks);
+                    timing("recovery");
+                }
+                else if (!freshInitialized)
+                {
+                    EnsureLocks(next, token, progress, prefetchedLocks);
+                    timing("locks");
+                }
+                if (!changed && TransparentDesktop.Read(settings) == source)
+                {
+                    timing("complete-unchanged");
+                    return next;
+                }
             }
             token.ThrowIfCancellationRequested();
             if (!TransparentDesktop.Equal(StrictJson.Parse(TransparentDesktop.Read(policy)), desired))
@@ -413,12 +543,13 @@ exit 0
             if (changed) Save(settings, rewritten, source);
             else if (TransparentDesktop.Read(settings) != source) throw new InvalidDataException("设置已变化，正在重读。");
             attempted = null;
+            timing("commit");
             GuardLog.Write("Desktop update: rules verified, local configuration committed.");
             return next;
         }
 
         void RecoverInitialization(TransparentConfig next, byte[] interrupted, string identity, string policy, string marker,
-            CancellationToken token, IProgress<string> progress)
+            CancellationToken token, IProgress<string> progress, string[] prefetchedLocks)
         {
             if (attempted == identity) throw new InvalidDataException("初始化恢复未完成，请检查专用服务并重启 Guard。");
             try
@@ -426,7 +557,7 @@ exit 0
                 token.ThrowIfCancellationRequested();
                 progress.Report("正在恢复首次配置并核实常驻封锁…");
                 // Read-only when complete; a missing lock may only be added, never removed or overwritten.
-                EnsureLocks(next, token, progress);
+                EnsureLocks(next, token, progress, prefetchedLocks);
                 token.ThrowIfCancellationRequested();
                 attempted = identity;
                 progress.Report("正在启动专用服务并恢复首次初始化…");

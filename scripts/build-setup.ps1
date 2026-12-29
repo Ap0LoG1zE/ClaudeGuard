@@ -1,5 +1,5 @@
 #requires -Version 7.0
-param([switch]$StageOnly)
+param([switch]$StageOnly,[switch]$Offline)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 Set-Location $root
@@ -17,6 +17,12 @@ function Get-VerifiedFile($name,$url,$digest) {
 Get-VerifiedFile tools.zip 'https://api.nuget.org/v3-flatcontainer/tools.innosetup/6.7.3/tools.innosetup.6.7.3.nupkg' 'F780898E402FF80612CC8D9FCB8C6E02932BD1CB4C900FFDAA31F9341CFB49F4'
 Get-VerifiedFile zh.isl 'https://raw.githubusercontent.com/jrsoftware/issrc/is-6_7_3/Files/Languages/Unofficial/ChineseSimplified.isl' '7D544B9BB1D142CFA11F2E5D3CC8ABE2E55F8E066C5124E3772675AA236E1278'
 Get-VerifiedFile python.zip 'https://www.python.org/ftp/python/3.14.6/python-3.14.6-embed-amd64.zip' 'DF901E84A896FF1EE720AD03377E0C8D8C2244FDA79808AEEAFF6316DF1CB75C'
+$defines=@()
+if($Offline){
+    Get-VerifiedFile mihomo.zip 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-amd64-v1-v1.19.36.zip' 'A8D1ED596CF647BCC6075A4B277C75B5A11335E4C8D894EFC3D663C412F99DA1'
+    Get-VerifiedFile prox.exe 'https://github.com/wiresock/proxifyre/releases/download/v2.13.1/ProxiFyre-2.13.1-win-x64-setup.exe' '95E27F766E74686F3787760A3E668534F399DBA19E3DB8E1375AAA8A3BA99C7B'
+    $defines+='/DOffline'
+}
 $stage="$root\dist\setup-stage"
 if(Test-Path -LiteralPath $stage){throw "Use an empty staging folder. Existing build: $stage"}
 New-Item -ItemType Directory $stage | Out-Null
@@ -49,6 +55,6 @@ $sources=Get-ChildItem src/guard/*.cs | ForEach-Object FullName
 if($LASTEXITCODE){throw 'Helper build failed'}
 New-Item -ItemType File "$stage\empty" | Out-Null
 if(!$StageOnly){
-    & "$stage\compiler\tools\ISCC.exe" /Qp installer/ClaudeGuard.iss
+    & "$stage\compiler\tools\ISCC.exe" /Qp @defines installer/ClaudeGuard.iss
     if($LASTEXITCODE){throw 'Setup build failed'}
 }

@@ -22,6 +22,8 @@ namespace ClaudeGuard
             bool main = menu is ContextMenuStrip;
             menu.ShowImageMargin = menu.ShowCheckMargin = false;
             menu.Renderer = this;
+            menu.DropShadowEnabled = false;
+            new MenuShadow(menu, Px(14), Px(8));
             menu.BackColor = Background;
             menu.ForeColor = Primary;
             var font = new Font("Segoe UI", (float)Math.Floor(13f * scale), FontStyle.Regular, GraphicsUnit.Pixel);
@@ -41,7 +43,7 @@ namespace ClaudeGuard
             menu.Opening += delegate { Clip(menu); };
         }
 
-        static GraphicsPath Rounded(Rectangle rect, int radius)
+        internal static GraphicsPath Rounded(Rectangle rect, int radius)
         {
             int d = Math.Min(radius * 2, Math.Min(rect.Width, rect.Height));
             var path = new GraphicsPath();

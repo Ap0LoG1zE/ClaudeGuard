@@ -185,6 +185,30 @@ try {
     if ($menu.Items[2].Text -cne '启动 Codex' -or !$menu.Items[2].Enabled) { throw 'Codex launch unavailable after opt-in' }
     $setCodex.Invoke($controller, @($false))
     if ($menu.Items.Count -ne 8 -or $menu.Items[2].Tag -cne '已接管' -or $menu.Items[2].Enabled) { throw 'Codex launch state or menu duplication' }
+    if ($menu.DropShadowEnabled -or $items[$firstFileTool].DropDown.DropShadowEnabled) { throw 'Directional shadow still enabled' }
+    $draw = $asm.GetType('ClaudeGuard.MenuShadow',$true).GetMethod('Draw',[Reflection.BindingFlags]'NonPublic,Static')
+    $shadow = $draw.Invoke($null,@([Drawing.Size]::new(200,100),14,8))
+    try {
+        $alpha = $shadow.GetPixel(114,12).A
+        if ($shadow.GetPixel(114,64).A -ne 0 -or $alpha -le $shadow.GetPixel(114,5).A -or $alpha -ne $shadow.GetPixel(114,115).A -or
+            $alpha -ne $shadow.GetPixel(12,64).A -or $alpha -ne $shadow.GetPixel(215,64).A) { throw 'Shadow is not centered' }
+    } finally { $shadow.Dispose() }
+    $testMenu = New-Object Windows.Forms.ContextMenuStrip
+    $testTray = $controller.GetType().GetConstructors($anyInstance)[0].Invoke(@($testMenu.PSObject.BaseObject,[Action[string,bool]]{param($msg,$err)},$null))
+    try {
+        $update = $testTray.GetType().GetMethod('OnProgress',$anyInstance)
+        $session = $asm.GetType('ClaudeGuard.TransparentSession',$true)
+        foreach($case in @('Checking,检查中…','ExternalDesktop,等待退出','Attached,已接管','Ready,可启动')){
+            $key,$label = $case.Split(',')
+            $msg = if ($key -eq 'Checking') { 'Checking' } else { $session.GetField($key,[Reflection.BindingFlags]'NonPublic,Static').GetRawConstantValue() }
+            $update.Invoke($testTray,@($msg))
+            $row = $testMenu.Items[0]
+            if ($row.Tag -cne $label -or $row.Enabled -ne ($key -eq 'Ready') -or $row.AccessibleDescription -cne $label) { throw "Claude state $key" }
+        }
+        $row.PerformClick()
+        if ($row.Enabled -or $row.Tag -cne '启动中…') { throw 'Claude launch status missing' }
+    } finally { $testMenu.Dispose() }
+    Write-Host 'Claude status transitions and four-sided shadow passed'
     # LoadSettings remains read-only; exercise it without invoking the menu or launching any process.
     $trayType = $asm.GetType('ClaudeGuard.TransparentTray',$true)
     $read = $trayType.GetMethod('LoadSettings',[Reflection.BindingFlags]'Static,NonPublic')

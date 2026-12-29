@@ -20,6 +20,8 @@ w32tm /query /status
 
 1. 在「设置 → 时间和语言 → 日期和时间」开启自动设置时间。若需固定时区，记录原开关后关闭自动设置时区，保留夏令时自动调整。不要停用整个定位或校时服务。
 2. 用 `Get-TimeZone -ListAvailable` 查支持的 ID。获授权后运行 `Set-TimeZone -Id $expectedTz`，或 `tzutil /s "$expectedTz"`。权限不足时仅对这一步提权。若时区被改回，检查自动时区开关、tzautoupdate 和组织策略。
+   - 若固定时区仍被改回，先核对组织策略。获准后在 Windows 设置中关闭「自动设置时区」，重新设置目标时区，重启后复查 `tzautoupdate` 状态、时区 ID 和实际偏移。若策略强制恢复，报告冲突，不绕过策略或停用 W32Time。回滚时恢复原开关。
+   - `autoFixTimeZone` 仅在旧版 GuardEngine 监控模式下用于自动修正。它要求管理员权限、开启 `expectedTimeZoneCheck` 且实际时区与目标不符。旧模式可用 `autoFixTimeZone=false` 关闭修正。当前无参数透明代理托盘不会调用这段修正逻辑，须单独核实 Windows 设置。
 3. 使用「立即同步」，必要时在已授权的管理员终端执行 `w32tm /resync`。复查同步来源、最近成功时间、`Get-TimeZone` 和 `Get-Date -Format o`。Guard 比较 UTC 与代理 HTTPS 响应时间，容差两分钟。不要手调 UTC 来模拟时差。
 4. 需要修改区域格式时运行 `Set-Culture -CultureInfo $expectedLocale`。在「设置 → 时间和语言 → 语言和区域」添加目标语言并移到首位，保留用户原有输入法、键盘和其他语言。只有用户要求时才改 Windows 显示语言或国家/地区。若需注销，先让用户保存工作。用新终端核对 Get-Culture、Get-WinUserLanguageList 和日期格式。
 5. 回滚时执行 `Set-TimeZone -Id $oldZone`、`Set-Culture -CultureInfo $oldLocale`，恢复原语言顺序与自动时区开关。跨会话操作须事先保存原值。
@@ -76,5 +78,7 @@ $pr.webrtc | Select-Object ip_handling_policy,multiple_routes_enabled,nonproxied
 ## 四、网络与路径排查
 
 - 使用 `Get-AppxPackage -Name Claude` 和包清单核对当前用户的安装路径及版本。检查快捷方式指向本次安装。不要写死其他人的 WindowsApps 版本目录。
-- 核对 `Get-NetAdapter -Physical`、`Get-NetAdapterBinding -ComponentID ms_tcpip6`、所选网卡的 IPv6 地址和默认路由、`Get-DnsClientServerAddress`。不要为了通过检查关闭全机 IPv6、改变 DNS 或改动另一套代理。
+- 排查 Claude 启动或接管异常时，从当前用户的包信息读取 `PackageFamilyName`。按实际存在的目录查找 `%LOCALAPPDATA%\Claude\logs\main.log` 和 `%LOCALAPPDATA%\Packages\<PackageFamilyName>\LocalCache\Roaming\Claude\logs`。结合本次运行目录的 Guard 日志，对照时间、版本和进程号。只摘录相关且已脱敏的错误，路径不存在时记录未找到。
+- 仅在排查 IPv6 异常时，只读查询 `Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters' -Name DisabledComponents`。区分未设置、读取失败和实际值，不写注册表，不据此推断专用代理是否转发 IPv6。
+- 排障时核对 `Get-NetAdapter -Physical`、`Get-NetAdapterBinding -ComponentID ms_tcpip6`、所选网卡的 IPv6 地址和默认路由、`Get-DnsClientServerAddress`。不要为了通过检查关闭全机 IPv6、改变 DNS 或改动另一套代理。
 - 仅在用户要求排查冲突时核对外部代理的实际监听、TUN、Fake-IP、系统代理和分流。只读检查 HTTP_PROXY、HTTPS_PROXY、ALL_PROXY、NO_PROXY 的来源与是否配置，避免输出凭据。不要向系统或用户环境注入代理变量。第三方测试页面和出口分数只作参考，不能证明 Claude 或 Codex 的实际连接路径。

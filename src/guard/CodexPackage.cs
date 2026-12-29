@@ -10,6 +10,8 @@ namespace ClaudeGuard
     {
         const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
         static readonly string Apps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
+        static readonly string Cli = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            @"OpenAI\Codex\bin");
         static readonly string Code = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             @"Claude-Data\claude_pzs8sxrjxfjjc\claude-code");
         static readonly Regex Root = new Regex(@"\A" + Regex.Escape(Apps) +
@@ -43,6 +45,17 @@ $extra+=[IO.Path]::Combine($p[0].InstallLocation,$app[0].Executable.Replace('/',
 $extra+=[IO.Path]::Combine($p[0].InstallLocation,'app\resources\codex.exe')
 $launcher=[IO.Path]::Combine($p[0].InstallLocation,'app\Codex.exe')
 if ($extra -notcontains $launcher -and [IO.File]::Exists($launcher)) { $extra+=$launcher }
+$bin=[IO.Path]::Combine([Environment]::GetFolderPath('LocalApplicationData'),'OpenAI\Codex\bin')
+if ([IO.Directory]::Exists($bin)) {
+ foreach ($d in [IO.Directory]::GetDirectories($bin) | Sort-Object) {
+  $cli=[IO.Path]::Combine($d,'codex.exe')
+  if ([IO.Path]::GetFileName($d) -notmatch '^[0-9a-f]{16}$' -or ![IO.File]::Exists($cli)) {continue}
+  if (([IO.File]::GetAttributes($d) -bor [IO.File]::GetAttributes($cli)) -band 1024) {exit 21}
+  $s=Get-AuthenticodeSignature -LiteralPath $cli
+  if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notlike 'CN=""OpenAI OpCo, LLC"",*') {exit 21}
+  $extra+=$cli
+ }
+}
 }
 ";
         const string FindCode = @"
@@ -93,21 +106,39 @@ if (!$found -and (!$autoCode -or $builds.Count)) {exit 22}
                 if (paths.Length > 2 && !paths[0].Equals(paths[2], StringComparison.OrdinalIgnoreCase) &&
                     paths[2].Equals(Path.Combine(Path.GetDirectoryName(paths[0]), "Codex.exe"), StringComparison.OrdinalIgnoreCase))
                     start++;
+                while (start < paths.Length && Regex.IsMatch(paths[start], @"\A" + Regex.Escape(Cli) +
+                    @"\\[0-9a-f]{16}\\codex\.exe\z", Options)) start++;
             }
             return paths.Skip(start).All(p => Regex.IsMatch(p, @"\A" + Regex.Escape(Code) +
                 @"\\[0-9]+(?:\.[0-9]+){2,3}\\[0-9a-f]{12}\\claude\.exe\z", Options));
         }
 
+        internal static bool DiscoveryRequired(TransparentConfig cfg)
+        {
+            return cfg.HasExtras || cfg.AutoCodex || cfg.AutoClaudeCode;
+        }
+
+        internal static string DiscoveryInventory(TransparentConfig cfg)
+        {
+            if (!DiscoveryRequired(cfg)) return "";
+            if (!DesktopUpdate.IsManaged(cfg.Desktop)) throw new InvalidDataException("附加防护需要已注册的 Claude Desktop。");
+            return Inventory(cfg);
+        }
+
+        internal static void ApplyDiscovery(TransparentConfig cfg, string encoded)
+        {
+            string[] paths = String.IsNullOrEmpty(encoded) ? new string[0] :
+                Encoding.Unicode.GetString(Convert.FromBase64String(encoded)).Split('|');
+            ApplyInventory(cfg, paths);
+        }
+
         internal static void Discover(TransparentConfig cfg)
         {
-            if (!cfg.HasExtras && !cfg.AutoCodex && !cfg.AutoClaudeCode) return;
-            if (!DesktopUpdate.IsManaged(cfg.Desktop)) throw new InvalidDataException("附加防护需要已注册的 Claude Desktop。");
-            string script = Inventory(cfg) + "[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(($extra -join '|')))";
+            if (!DiscoveryRequired(cfg)) return;
+            string script = DiscoveryInventory(cfg) + "[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(($extra -join '|')))";
             string result = TransparentSession.Execute(@"WindowsPowerShell\v1.0\powershell.exe",
                 "-NoProfile -NonInteractive -EncodedCommand " + Encode(script), 30000, "");
-            string[] paths = result.Length == 0 ? new string[0] :
-                Encoding.Unicode.GetString(Convert.FromBase64String(result)).Split('|');
-            ApplyInventory(cfg, paths);
+            ApplyDiscovery(cfg, result);
         }
 
         internal static void ApplyInventory(TransparentConfig cfg, string[] paths)

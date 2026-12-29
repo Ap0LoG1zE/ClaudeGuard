@@ -49,6 +49,7 @@ namespace ClaudeGuard
         internal string Core { get; private set; }
         internal string InterfaceName { get; private set; }
         internal string ExpectedExitIP { get; private set; }
+        internal string NodeKey { get; private set; }
         internal string MihomoJson { get; private set; }
         internal int Port { get; private set; }
 
@@ -72,12 +73,6 @@ namespace ClaudeGuard
         {
             if (AutoCodex) ProtectCodex = codex;
             if (AutoClaudeCode) ProtectClaudeCode = code;
-            var config = (Dictionary<string, object>)StrictJson.Parse(MihomoJson);
-            string listener = HasExtras ? "mixed-port" : "socks-port";
-            if (config.ContainsKey(listener)) return;
-            config.Remove(HasExtras ? "socks-port" : "mixed-port");
-            config[listener] = Port;
-            MihomoJson = new JavaScriptSerializer().Serialize(config);
         }
 
         private TransparentConfig()
@@ -149,7 +144,7 @@ namespace ClaudeGuard
             Dictionary<string, object> config = new Dictionary<string, object>();
             bool codex = Enabled(root, "protectCodex");
             bool code = Enabled(root, "protectClaudeCode");
-            config[codex || code ? "mixed-port" : "socks-port"] = port;
+            config["mixed-port"] = port;
             config["ipv6"] = false;
             config["allow-lan"] = false;
             config["bind-address"] = "127.0.0.1";
@@ -172,6 +167,7 @@ namespace ClaudeGuard
             result.InterfaceName = interfaceName;
             result.ExpectedExitIP = expectedExitIP;
             result.Port = port;
+            result.NodeKey = StartupStamp.Hash(new JavaScriptSerializer().Serialize(proxy) + "\n" + expectedExitIP);
             result.MihomoJson = new JavaScriptSerializer().Serialize(config);
             return result;
         }

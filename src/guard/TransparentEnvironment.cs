@@ -27,8 +27,17 @@ namespace ClaudeGuard
             foreach (string key in new[] {"timezone","timezoneOffset","language","intlLocale","webrtcLeak"})
             {
                 var signal = fp.signals.FirstOrDefault(s => s.id == key);
-                if (signal == null || signal.score > 0)
-                    throw new InvalidDataException("环境检查未通过：" + (signal == null ? key : signal.label));
+                if (signal == null)
+                    throw new InvalidDataException("环境检查未通过：" + key);
+                if (key == "webrtcLeak")
+                {
+                    if (!signal.verified || signal.state == FingerprintChecker.WebRtcUnverified)
+                        throw new InvalidDataException("环境检查未通过：Edge WebRTC 偏好未验证。");
+                    if (signal.state != FingerprintChecker.WebRtcClean)
+                        throw new InvalidDataException("环境检查未通过：" + signal.label);
+                }
+                if (signal.score > 0)
+                    throw new InvalidDataException("环境检查未通过：" + signal.label);
             }
         }
 
@@ -38,7 +47,7 @@ namespace ClaudeGuard
             return data.TryGetValue(name, out value) ? Convert.ToString(value) : "";
         }
 
-        internal static void VerifyRegion(string expected, Func<string,string> fetch)
+        internal static string[] VerifyRegion(string expected, Func<string,string> fetch)
         {
             var options = GuardConfig.Load(GuardPaths.DefaultConfig);
             foreach (string endpoint in new[] { "https://api.ip.sb/geoip", "https://ipwho.is/" })
@@ -53,7 +62,7 @@ namespace ClaudeGuard
                     (options.allowedRegions.Count > 0 && !options.allowedRegions.Contains("*") &&
                     !options.allowedRegions.Contains(Field(data,"region"),StringComparer.OrdinalIgnoreCase)))
                     throw new InvalidDataException("出口 IP、国家或地区与允许的范围不一致。");
-                return;
+                return new[] { Field(data,"country_code"), Field(data,"region") };
             }
             throw new InvalidDataException("无法核实出口地区，请检查节点和查询服务。");
         }

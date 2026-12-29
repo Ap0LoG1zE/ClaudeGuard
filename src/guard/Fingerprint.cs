@@ -19,6 +19,18 @@ namespace ClaudeGuard
         public int contribution;
         public string verdict = "low";
         public string method = "";
+        public bool verified;
+        public string state = "";
+    }
+
+    public sealed class WebRtcPreferenceResult
+    {
+        public bool verified;
+        public bool noLeak;
+        public double score = 1;
+        public string state = FingerprintChecker.WebRtcUnverified;
+        public string raw = "unverified: Edge Preferences.webrtc missing or unreadable";
+        public string reason = "";
     }
 
     public class FingerprintReport
@@ -41,6 +53,9 @@ namespace ClaudeGuard
     // licensed project (see THIRD_PARTY_NOTICES.md). It does not run a browser.
     public static class FingerprintChecker
     {
+        public const string WebRtcUnverified = "unverified";
+        public const string WebRtcClean = "clean";
+        public const string WebRtcExposed = "exposed";
         private static readonly object gate = new object();
         private static FingerprintReport cached;
         private static DateTime cachedUtc = DateTime.MinValue;
@@ -94,6 +109,93 @@ namespace ClaudeGuard
                 return jss.Deserialize<Dictionary<string, object>>(File.ReadAllText(path, Encoding.UTF8));
             }
             catch { return null; }
+        }
+
+        private static WebRtcPreferenceResult Unverified(string raw, string reason)
+        {
+            WebRtcPreferenceResult result = new WebRtcPreferenceResult();
+            result.verified = false;
+            result.noLeak = false;
+            result.score = 1;
+            result.state = WebRtcUnverified;
+            result.raw = raw;
+            result.reason = reason ?? "";
+            return result;
+        }
+
+        // Independent and testable: evaluates the JSON content of an Edge
+        // Preferences file. Missing/invalid JSON or an incomplete webrtc object
+        // is explicitly "unverified" and never scores zero.
+        public static WebRtcPreferenceResult EvaluateWebRtcPreferences(string preferencesJson)
+        {
+            if (string.IsNullOrWhiteSpace(preferencesJson))
+                return Unverified("unverified: Edge Preferences.webrtc missing or unreadable", "empty");
+            Dictionary<string, object> root;
+            try
+            {
+                JavaScriptSerializer jss = new JavaScriptSerializer();
+                jss.MaxJsonLength = int.MaxValue;
+                root = jss.Deserialize<Dictionary<string, object>>(preferencesJson);
+            }
+            catch (Exception ex)
+            {
+                return Unverified("unverified: Edge Preferences unreadable", ex.GetType().Name);
+            }
+            if (root == null) return Unverified("unverified: Edge Preferences.webrtc missing", "null root");
+            object webrtcValue;
+            if (!root.TryGetValue("webrtc", out webrtcValue))
+                return Unverified("unverified: Edge Preferences.webrtc missing", "missing webrtc");
+            Dictionary<string, object> webrtc = webrtcValue as Dictionary<string, object>;
+            if (webrtc == null)
+                return Unverified("unverified: Edge Preferences.webrtc unreadable", "webrtc type");
+            object policyValue, multipleValue, nonproxiedValue;
+            if (!webrtc.TryGetValue("ip_handling_policy", out policyValue) || !(policyValue is string))
+                return Unverified("unverified: Edge Preferences.webrtc.ip_handling_policy missing or invalid", "ip_handling_policy");
+            if (!webrtc.TryGetValue("multiple_routes_enabled", out multipleValue) || !(multipleValue is bool))
+                return Unverified("unverified: Edge Preferences.webrtc.multiple_routes_enabled missing or invalid", "multiple_routes_enabled");
+            if (!webrtc.TryGetValue("nonproxied_udp_enabled", out nonproxiedValue) || !(nonproxiedValue is bool))
+                return Unverified("unverified: Edge Preferences.webrtc.nonproxied_udp_enabled missing or invalid", "nonproxied_udp_enabled");
+            string policy = (string)policyValue;
+            bool multiple = (bool)multipleValue;
+            bool nonproxied = (bool)nonproxiedValue;
+            WebRtcPreferenceResult result = new WebRtcPreferenceResult();
+            result.verified = true;
+            if (String.Equals(policy, "disable_non_proxied_udp", StringComparison.Ordinal) && !multiple && !nonproxied)
+            {
+                result.noLeak = true;
+                result.score = 0;
+                result.state = WebRtcClean;
+                result.raw = "no leak detected (Edge policy prefs)";
+            }
+            else
+            {
+                result.noLeak = false;
+                result.score = 0.5;
+                result.state = WebRtcExposed;
+                result.raw = "Edge webrtc prefs: " + policy;
+                result.reason = "policy";
+            }
+            return result;
+        }
+
+        // Independent and testable: reads the preferences file and marks a
+        // missing or unreadable file as unverified with a non-zero score.
+        public static WebRtcPreferenceResult ReadWebRtcPreferences(string preferencesPath)
+        {
+            if (string.IsNullOrWhiteSpace(preferencesPath))
+                return Unverified("unverified: Edge Preferences path missing", "path");
+            string text;
+            try
+            {
+                if (!File.Exists(preferencesPath))
+                    return Unverified("unverified: Edge Preferences missing", "missing file");
+                text = File.ReadAllText(preferencesPath, new UTF8Encoding(false, true));
+            }
+            catch (Exception ex)
+            {
+                return Unverified("unverified: Edge Preferences unreadable", ex.GetType().Name);
+            }
+            return EvaluateWebRtcPreferences(text);
         }
 
         private static string GetEdgeAppLocale()
@@ -248,7 +350,7 @@ namespace ClaudeGuard
             return "high";
         }
 
-        private static void Add(FingerprintReport r, string id, string label, string raw, double score, int weight, string method)
+        private static FingerprintSignal Add(FingerprintReport r, string id, string label, string raw, double score, int weight, string method)
         {
             FingerprintSignal s = new FingerprintSignal();
             s.id = id;
@@ -260,6 +362,7 @@ namespace ClaudeGuard
             s.verdict = Band(s.score);
             s.method = method;
             r.signals.Add(s);
+            return s;
         }
 
         private static FingerprintReport Build()
@@ -309,34 +412,16 @@ namespace ClaudeGuard
             Add(r, "vendorFonts", "国产厂商字体", ShortList(vendorHit, 3), vendorScore, 10,
                 "static: Windows font registry (not Canvas measureText)");
 
-            bool webrtcNoLeak = false;
-            string webrtcRaw = "unverified (static)";
-            double webrtcScore = 0;
-            try
-            {
-                string pref = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    @"Microsoft\Edge\User Data\Default\Preferences");
-                Dictionary<string, object> root = ReadJson(pref);
-                if (root != null && root.ContainsKey("webrtc"))
-                {
-                    Dictionary<string, object> w = root["webrtc"] as Dictionary<string, object>;
-                    if (w != null)
-                    {
-                        string pol = w.ContainsKey("ip_handling_policy") && w["ip_handling_policy"] != null ? Convert.ToString(w["ip_handling_policy"]) : "";
-                        bool multi = w.ContainsKey("multiple_routes_enabled") && w["multiple_routes_enabled"] is bool && (bool)w["multiple_routes_enabled"];
-                        bool nonp = w.ContainsKey("nonproxied_udp_enabled") && w["nonproxied_udp_enabled"] is bool && (bool)w["nonproxied_udp_enabled"];
-                        if (string.Equals(pol, "disable_non_proxied_udp", StringComparison.OrdinalIgnoreCase) && !multi && !nonp)
-                        {
-                            webrtcNoLeak = true; webrtcRaw = "no leak detected (Edge policy prefs)"; webrtcScore = 0;
-                        }
-                        else { webrtcRaw = "Edge webrtc prefs: " + pol; webrtcScore = 0.5; }
-                    }
-                }
-            }
-            catch { }
-            Add(r, "webrtcLeak", "WebRTC 泄露", webrtcRaw, webrtcScore, 10,
+            string pref = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                @"Microsoft\Edge\User Data\Default\Preferences");
+            WebRtcPreferenceResult webrtc = ReadWebRtcPreferences(pref);
+            FingerprintSignal webrtcSignal = Add(r, "webrtcLeak", "WebRTC 泄露", webrtc.raw, webrtc.score, 10,
                 "static: Edge Preferences.webrtc policy (not a live ICE candidate test)");
-            if (!webrtcNoLeak) r.notes.Add("WebRTC is not live-tested; score uses Edge Preferences.webrtc policy.");
+            webrtcSignal.verified = webrtc.verified;
+            webrtcSignal.state = webrtc.state;
+            if (!webrtc.noLeak) r.notes.Add(webrtc.verified
+                ? "WebRTC is not live-tested; score uses Edge Preferences.webrtc policy."
+                : "Edge WebRTC preferences are missing, unreadable or incomplete; the check is unverified and startup is blocked.");
 
             // These two are UA-derived in the original. On this Windows Edge profile they
             // match no CN browser/device pattern; recorded explicitly instead of reading a browser.

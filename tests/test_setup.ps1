@@ -1,10 +1,13 @@
 # Requires a compatible, existing system service. Smoke builds cannot install drivers
 # or services, create shortcuts, or register an uninstaller.
+param([switch]$Offline)
+$defines=@()
+if($Offline){$defines+='/DOffline'}
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 Set-Location $root
 if(!(Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Services\ProxiFyreService')){throw 'Existing test service required'}
-& dist/setup-stage/compiler/tools/ISCC.exe /Q /DSmoke installer/ClaudeGuard.iss
+& dist/setup-stage/compiler/tools/ISCC.exe /Q /DSmoke @defines installer/ClaudeGuard.iss
 if($LASTEXITCODE){throw 'Smoke compile failed'}
 $dir=Join-Path $root ("dist\中文 test "+[guid]::NewGuid().ToString('N')+'\ClaudeGuard')
 function Install-TestBuild {

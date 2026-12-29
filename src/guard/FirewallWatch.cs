@@ -105,9 +105,9 @@ namespace ClaudeGuard
             for (int profile = 1; profile <= 4; profile <<= 1)
                 if (!Convert.ToBoolean(policy.FirewallEnabled[profile]))
                     throw new InvalidDataException("Windows 防火墙配置未全部启用。");
-            // NET_FW_MODIFY_STATE_GP_OVERRIDE: local rules may no longer apply.
-            if (Convert.ToInt32(policy.LocalPolicyModifyState) != 0)
-                throw new InvalidDataException("本地防火墙规则被组策略覆盖。");
+            object modifyState = (object)policy.LocalPolicyModifyState;
+            if (modifyState == null) throw new InvalidDataException("本地防火墙规则状态异常。");
+            ValidateLocalPolicyModifyState(Convert.ToInt32(modifyState));
             dynamic store = policy.Rules;
             foreach (KeyValuePair<string, string> pair in expected)
             {
@@ -140,11 +140,20 @@ namespace ClaudeGuard
                 || String.Equals(text, "All", StringComparison.OrdinalIgnoreCase);
         }
 
+        // 0 = NET_FW_MODIFY_STATE_OK, 1 = GP_OVERRIDE (local rules ignored),
+        // 2 = NET_FW_MODIFY_STATE_INBOUND_BLOCKED (inbound only; outbound local
+        // locks still apply). Everything else is rejected fail-closed.
+        internal static void ValidateLocalPolicyModifyState(int state)
+        {
+            if (state == 1) throw new InvalidDataException("本地防火墙规则被组策略覆盖。");
+            if (state != 0 && state != 2) throw new InvalidDataException("本地防火墙规则状态异常。");
+        }
+
         void Fail(Exception error)
         {
             if (failure != null) return;
             string detail = error is InvalidDataException ? error.Message : "策略读取异常（" + error.GetType().Name + "）。";
-            failure = "防火墙快速核验失败，正在停止受管会话：" + detail;
+            failure = "防火墙快速核验失败，正在断开代理并尝试暂停客户端：" + detail;
             GuardLog.Write("Firewall watch: " + failure);
         }
 

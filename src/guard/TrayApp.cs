@@ -30,10 +30,21 @@ namespace ClaudeGuard
         private void ProxyStatus(string text, bool error)
         {
             if (quitting) return;
+            if (text == TransparentSession.Paused)
+            {
+                icon.ShowBalloonTip(10000, "ClaudeGuard · 客户端已暂停", text, ToolTipIcon.Warning);
+                return;
+            }
+            if (TransparentSession.IsHandoff(text))
+            {
+                proxyReadyNotified = true;
+                icon.ShowBalloonTip(10000, "ClaudeGuard · 等待应用退出", text, ToolTipIcon.Warning);
+                return;
+            }
             statusItem.ToolTipText = text;
             statusItem.AccessibleDescription = text;
             statusItem.Text = error ? "防护异常" : text == TransparentSession.Ready ? "防护已就绪" :
-                text == TransparentSession.Attached ? "防护中" : "正在检查…";
+                text == TransparentSession.Attached ? "防护中" : text == TransparentSession.ExternalDesktop ? "等待退出" : "正在检查…";
             icon.Text = "ClaudeGuard · " + (text.Length > 44 ? text.Substring(0, 44) + "…" : text);
             bool ready = !error && text == TransparentSession.Ready;
             bool attached = !error && text == TransparentSession.Attached;
@@ -44,6 +55,13 @@ namespace ClaudeGuard
                 proxyReadyNotified = true;
                 icon.ShowBalloonTip(5000, "ClaudeGuard 环境正常", "环境和代理检查通过，现在可以启动 Claude Desktop。", ToolTipIcon.Info);
             }
+        }
+
+        EventWaitHandle launchClaude, launchCodex;
+        internal void SetLaunchEvents(EventWaitHandle claude, EventWaitHandle codex)
+        {
+            launchClaude = claude;
+            launchCodex = codex;
         }
 
         internal void QueueStartup()
@@ -107,6 +125,11 @@ namespace ClaudeGuard
             uiTimer = new System.Windows.Forms.Timer();
             uiTimer.Interval = 400;
             uiTimer.Tick += delegate {
+                if (proxyMode && !quitting)
+                {
+                    if (launchClaude != null && launchClaude.WaitOne(0)) transparent.QueueShortcut(false);
+                    if (launchCodex != null && launchCodex.WaitOne(0)) transparent.QueueShortcut(true);
+                }
                 if (showWindow.WaitOne(0))
                 {
                     if (proxyMode) transparent.Start();

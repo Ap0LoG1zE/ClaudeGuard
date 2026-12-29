@@ -20,9 +20,11 @@ foreach ($rule in $rules) {
     # A destination list or another narrowed rule cannot substitute for an application lock.
     if ($rule.RemoteDynamicKeywordAddresses -or $rule.PolicyAppId -or $rule.Platform) {continue}
     $app=$rule | Get-NetFirewallApplicationFilter
+    if (!$app.Program -or $app.Program -eq 'Any' -or $app.Package) {continue}
+    if ($registered -and $null -ne $extra -and $extra -notcontains $app.Program -and
+        !$app.Program.StartsWith(([IO.Path]::GetDirectoryName($registered)+'\'),[StringComparison]::OrdinalIgnoreCase)) {continue}
     $addr=$rule | Get-NetFirewallAddressFilter
     $port=$rule | Get-NetFirewallPortFilter
-    if (!$app.Program -or $app.Program -eq 'Any' -or $app.Package) {continue}
     if ($port.DynamicTarget -and $port.DynamicTarget -ne 'Any') {continue}
     if ($addr.LocalAddress -ne 'Any' -or $addr.RemoteAddress -ne 'Any' -or
         $port.Protocol -ne 'Any' -or $port.LocalPort -ne 'Any' -or $port.RemotePort -ne 'Any') {continue}
