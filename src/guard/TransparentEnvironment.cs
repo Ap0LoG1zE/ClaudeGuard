@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net.NetworkInformation;
 using System.Web.Script.Serialization;
 
 namespace ClaudeGuard
@@ -15,12 +16,20 @@ namespace ClaudeGuard
                 throw new InvalidDataException("系统时间与 HTTPS 服务器相差超过两分钟，请先同步 Windows 时间。");
         }
 
+        internal static void CheckAdapterAndTimeZone(GuardConfig options, string adapter)
+        {
+            if (!NetworkInterface.GetAllNetworkInterfaces().Any(n => n.OperationalStatus == OperationalStatus.Up &&
+                String.Equals(n.Name, adapter, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("本机环境检查失败：dedicated_adapter_down");
+            if (options.expectedTimeZoneCheck &&
+                !String.Equals(TimeZoneInfo.Local.Id, options.expectedTimeZoneId, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("本机环境检查失败：system_timezone_mismatch");
+        }
+
         internal static void CheckLocal(string adapter)
         {
             var options = GuardConfig.Load(GuardPaths.DefaultConfig);
-            var local = HealthChecker.CheckDedicated(options, adapter);
-            if (local.reasons.Count > 0)
-                throw new InvalidDataException("本机环境检查失败：" + String.Join(", ", local.reasons.Select(s => s.Split(':')[0])));
+            CheckAdapterAndTimeZone(options, adapter);
             var fp = FingerprintChecker.Check();
             if (!fp.available || fp.band != "low")
                 throw new InvalidDataException("原版环境综合检查未通过。");

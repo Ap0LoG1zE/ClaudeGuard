@@ -5,6 +5,5 @@
   "expectedTimeZoneId": "Pacific Standard Time",
   "pythonExe": "",
   "sanitizerScript": "",
-  "inboxPollMs": 2000,
   "allowUnsupportedPassThrough": false
 }

@@ -35,7 +35,7 @@ description: "配置和验收 Windows 上的 Claude 干净环境。用于安装�
 1. 0.3.1 及后续安装版使用安装目录下的 ClaudeGuard.exe 和 runtime。安装时会下载依赖并按需安装系统服务，不会自动启动客户端。仅核验专用 Mihomo 的 PID、端口和实际出口，不依赖外部代理、TUN 或系统代理。查当前用户 Claude 正式包、独立 Mihomo、专用 ProxiFyre 服务及驱动。服务被其他软件占用时停止迁移。Clash Verge 的代理或 TUN 不能证明专用代理已生效。
 2. 核对 settings.json 的应用与核心绝对路径、物理网卡、空闲回环端口、节点和已知固定公网出口。示例保留地址不可使用。对支持的正式安装，省略 protectCodex 和 protectClaudeCode 会自动选择检测到的目标，明确 false 会跳过该目标。不会联动启动客户端，关闭开关也不会删除旧锁。
 3. 核对 config.json 的地区允许列表和时区。0.3.7 专用核心禁用 IPv6，拒绝 IPv6 目标并校验公网 IPv4 出口。保留双地址族拦截，不因网卡拥有 IPv6 地址判定失败。检查系统校时、区域格式、Edge 实际配置文件的语言与 WebRTC。需要调整时先确认影响范围，保留原值。不要为通过检查而降低要求、全局禁用网络功能或设置全机代理变量。
-4. 执行 validate。获准后用普通用户无参数启动 Guard，按需通过 UAC。等待防护就绪，确认专用服务实际加载的应用路径和端口与当前版本一致。确认 Edge Default 的 webrtc 设置中 ip_handling_policy 为 disable_non_proxied_udp，multiple_routes_enabled 和 nonproxied_udp_enabled 均为布尔值 false。字段缺失或不可读时停止并报告。不要用旧版 --start-stack 或 --tray 代替。拒绝授权或同步失败时保留封锁，查日志，修复后重试。
+4. 执行 validate。获准后用普通用户无参数启动 Guard，按需通过 UAC。等待防护就绪，确认专用服务实际加载的应用路径和端口与当前版本一致。确认 Edge Default 的 webrtc 设置中 ip_handling_policy 为 disable_non_proxied_udp，multiple_routes_enabled 和 nonproxied_udp_enabled 均为布尔值 false。字段缺失或不可读时停止并报告。拒绝授权或同步失败时保留封锁，查日志，修复后重试。
 5. 安装或升级后核对上传清理器。检查实际加载的 config.json 中的 `pythonExe` 和 `sanitizerScript`，若字段为空，核对程序实际解析的路径。确认解释器和脚本存在、可读且来自预期安装目录或用户指定位置。需要功能测试时用无敏感信息的样本，核对输出及原件。单独报告清理器状态，不上传样本，不把它作为代理启动条件。
 
 ## 必做验收

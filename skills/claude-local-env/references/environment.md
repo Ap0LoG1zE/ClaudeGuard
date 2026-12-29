@@ -21,7 +21,7 @@ w32tm /query /status
 1. 在「设置 → 时间和语言 → 日期和时间」开启自动设置时间。若需固定时区，记录原开关后关闭自动设置时区，保留夏令时自动调整。不要停用整个定位或校时服务。
 2. 用 `Get-TimeZone -ListAvailable` 查支持的 ID。获授权后运行 `Set-TimeZone -Id $expectedTz`，或 `tzutil /s "$expectedTz"`。权限不足时仅对这一步提权。若时区被改回，检查自动时区开关、tzautoupdate 和组织策略。
    - 若固定时区仍被改回，先核对组织策略。获准后在 Windows 设置中关闭「自动设置时区」，重新设置目标时区，重启后复查 `tzautoupdate` 状态、时区 ID 和实际偏移。若策略强制恢复，报告冲突，不绕过策略或停用 W32Time。回滚时恢复原开关。
-   - `autoFixTimeZone` 仅在旧版 GuardEngine 监控模式下用于自动修正。它要求管理员权限、开启 `expectedTimeZoneCheck` 且实际时区与目标不符。旧模式可用 `autoFixTimeZone=false` 关闭修正。当前无参数透明代理托盘不会调用这段修正逻辑，须单独核实 Windows 设置。
+   - Guard 只核对时区。请单独核实 Windows 设置，修改系统时区前先获得用户同意。
 3. 使用「立即同步」，必要时在已授权的管理员终端执行 `w32tm /resync`。复查同步来源、最近成功时间、`Get-TimeZone` 和 `Get-Date -Format o`。Guard 比较 UTC 与代理 HTTPS 响应时间，容差两分钟。不要手调 UTC 来模拟时差。
 4. 需要修改区域格式时运行 `Set-Culture -CultureInfo $expectedLocale`。在「设置 → 时间和语言 → 语言和区域」添加目标语言并移到首位，保留用户原有输入法、键盘和其他语言。只有用户要求时才改 Windows 显示语言或国家/地区。若需注销，先让用户保存工作。用新终端核对 Get-Culture、Get-WinUserLanguageList 和日期格式。
 5. 回滚时执行 `Set-TimeZone -Id $oldZone`、`Set-Culture -CultureInfo $oldLocale`，恢复原语言顺序与自动时区开关。跨会话操作须事先保存原值。

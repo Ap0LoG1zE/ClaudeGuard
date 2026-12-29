@@ -80,6 +80,9 @@ namespace ClaudeGuard
             };
             foreach (string key in info.EnvironmentVariables.Keys.Cast<string>().ToArray())
                 if (TransparentJob.Excluded(key)) info.EnvironmentVariables.Remove(key);
+            // A PowerShell 7 parent may pass incompatible modules to Windows PowerShell.
+            if (exe == @"WindowsPowerShell\v1.0\powershell.exe")
+                info.EnvironmentVariables["PSModulePath"] = Path.Combine(Path.GetDirectoryName(info.FileName), "Modules");
             if (nic != null) info.EnvironmentVariables["CG_INTERFACE"] = nic;
             using (var p = Process.Start(info))
             {

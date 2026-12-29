@@ -7,7 +7,7 @@ $flags=[Reflection.BindingFlags]'Instance,NonPublic,Public'
 $cfg=[Activator]::CreateInstance($asm.GetType('ClaudeGuard.GuardConfig'),$true)
 $ev=[Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::AutoReset)
 $type=$asm.GetType('ClaudeGuard.TrayContext')
-$ctx=$type.GetConstructor($flags,$null,[Type[]]@($cfg.GetType(),[bool],[Threading.EventWaitHandle]),$null).Invoke(@($cfg,$true,$ev))
+$ctx=$type.GetConstructor($flags,$null,[Type[]]@($cfg.GetType(),[Threading.EventWaitHandle]),$null).Invoke(@($cfg,$ev))
 $timer=$type.GetField('uiTimer',$flags).GetValue($ctx)
 $timer.Stop()
 $icon=$type.GetField('icon',$flags).GetValue($ctx)

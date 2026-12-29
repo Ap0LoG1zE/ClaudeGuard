@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 
 namespace ClaudeGuard
@@ -40,10 +42,19 @@ namespace ClaudeGuard
             return result;
         }
 
+        internal static string LockRuleName(string path)
+        {
+            using (SHA1 sha = SHA1.Create())
+            {
+                byte[] h = sha.ComputeHash(Encoding.UTF8.GetBytes("direct-lock:" + path.ToLowerInvariant()));
+                return "ClaudeGuard-Lock-" + BitConverter.ToString(h, 0, 5).Replace("-", "");
+            }
+        }
+
         static void Add(Dictionary<string, string> result, string path)
         {
             if (String.IsNullOrWhiteSpace(path)) throw new InvalidDataException("封锁目标路径为空。");
-            string name = Firewall.LockRuleName(path);
+            string name = LockRuleName(path);
             string previous;
             if (result.TryGetValue(name, out previous))
             {

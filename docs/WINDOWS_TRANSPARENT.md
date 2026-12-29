@@ -82,7 +82,7 @@ Guard 按包系列、发布者及清单中的 App 入口定位 Codex。Claude Co
 - 当前 `desktop` 所在安装目录（含子目录）下的全部 `.exe` 必须已有生效的专用逐路径出站封锁（`ClaudeGuard-Lock-*`），并保留用于防止直连回退；存在生效的全局 `ClaudeGuard-Block-*`、封锁缺失/停用/不完整或防火墙策略不满足要求时，预检会停止。
 - 配置文件默认路径：`%LOCALAPPDATA%\ClaudeGuard\Transparent\settings.json`；示例见 `docs/transparent.example.json`。
 - `prepare` 仅在用户配置目录生成 `app-config.json`。从旧版迁移、修改 Desktop 路径或端口后，需要重新生成并加载规则。
-- 先保存工作，完全退出旧版 Guard（`--tray`，包括托盘）。记录 A 的节点、代理端口、TUN 和系统代理状态。若已有其他用途的 `ProxiFyreService`，换用独立测试机，不要覆盖现有配置。
+- 先保存工作，完全退出旧版 Guard（包括托盘）。记录 A 的节点、代理端口、TUN 和系统代理状态。若已有其他用途的 `ProxiFyreService`，换用独立测试机，不要覆盖现有配置。
 
 ## 2. 安装与配置
 

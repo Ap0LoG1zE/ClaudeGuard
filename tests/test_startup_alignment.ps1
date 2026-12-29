@@ -1,28 +1,41 @@
 # No UAC, firewall cmdlets, installed packages or network required.
 $ErrorActionPreference='Stop'
+# Guard targets .NET Framework (System.Web.Extensions). Run reflection tests there.
+if ($PSVersionTable.PSEdition -eq 'Core') {
+    & "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -File $PSCommandPath
+    exit $LASTEXITCODE
+}
 $root=Split-Path -Parent $PSScriptRoot
 $asm=[Reflection.Assembly]::LoadFrom((Join-Path $root 'bin\ClaudeGuard.exe'))
 $static=[Reflection.BindingFlags]'NonPublic,Static'
 $inst=[Reflection.BindingFlags]'NonPublic,Instance'
+if ($asm.GetType('ClaudeGuard.GuardEngine') -or $asm.GetType('ClaudeGuard.Firewall')) {throw 'Rebuild before testing retired CLI arguments'}
+# The Windows checks must not pick up modules from a PowerShell 7 parent.
+$execute=$asm.GetType('ClaudeGuard.TransparentSession').GetMethod('Execute',$static)
+$before=$env:PSModulePath
+$probe='if ($env:PSModulePath -like "*CG-Incompatible*" -or $env:PSModulePath -notlike "*$PSHOME\Modules*") {exit 1}; "ok"'
+$cmd='-NoProfile -NonInteractive -EncodedCommand '+[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($probe))
+try {
+    $env:PSModulePath='C:\CG-Incompatible'
+    if ($execute.Invoke($null,@('WindowsPowerShell\v1.0\powershell.exe',$cmd,10000,'')) -ne 'ok' -or $env:PSModulePath -ne 'C:\CG-Incompatible') {throw 'Module isolation failed'}
+} finally { $env:PSModulePath=$before }
 # Reject retired shortcuts before taking the tray mutex or starting a helper.
 $program=$asm.GetType('ClaudeGuard.Program',$true)
-foreach ($arg in '--start-stack','--START-STACK') {
-    if ($program::Main([string[]]@($arg)) -ne 2) {throw 'Retired launcher accepted'}
+foreach ($arg in '--start-stack','--START-STACK','--tray','--service','--check-once','--unblock','--apply-direct-lock','--unlock-direct-lock','--config','--unknown') {
+    if ($program::Main([string[]]@($arg)) -ne 2) {throw "Retired argument accepted: $arg"}
 }
-# Legacy Clash settings must not become dependencies of the dedicated core.
-$health=$asm.GetType('ClaudeGuard.HealthChecker').GetMethod('CheckDedicated',$static)
+$health=$asm.GetType('ClaudeGuard.TransparentEnvironment').GetMethod('CheckAdapterAndTimeZone',$static)
 $opt=[Activator]::CreateInstance($asm.GetType('ClaudeGuard.GuardConfig'))
-$opt.requireTun=$true
-$opt.tunAdapterName='missing-test-tun'
-$opt.localProxyHost='127.0.0.1'
-$opt.localProxyPort=0
-$opt.requireSystemProxy=$true
-$opt.expectedTimeZoneId='missing-test-timezone'
-$opt.forbidGlobalIPv6=$false
 $nic=[Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()|Where-Object OperationalStatus -eq Up|Select-Object -First 1
-$reasons=$health.Invoke($null,@($opt,$nic.Name)).reasons -join ','
-if($reasons -notmatch '^system_timezone_mismatch:[^,]+$'){throw "External proxy coupling: $reasons"}
-if($health.Invoke($null,@($opt,'missing-test-interface')).reasons -notcontains 'dedicated_adapter_down'){throw 'Missing selected adapter accepted'}
+$opt.expectedTimeZoneId=[TimeZoneInfo]::Local.Id
+$health.Invoke($null,@($opt,$nic.Name))
+$opt.expectedTimeZoneId='missing-test-timezone'
+try { $health.Invoke($null,@($opt,$nic.Name)); throw 'Wrong timezone accepted' }
+catch { if ($_.Exception.GetBaseException().Message -notmatch 'system_timezone_mismatch') { throw } }
+$opt.expectedTimeZoneCheck=$false
+$health.Invoke($null,@($opt,$nic.Name))
+try { $health.Invoke($null,@($opt,'missing-test-interface')); throw 'Missing selected adapter accepted' }
+catch { if ($_.Exception.GetBaseException().Message -notmatch 'dedicated_adapter_down') { throw } }
 $config=$asm.GetType('ClaudeGuard.TransparentConfig')
 $update=$asm.GetType('ClaudeGuard.DesktopUpdate')
 $apply=$asm.GetType('ClaudeGuard.CodexPackage').GetMethod('ApplyInventory',$static)

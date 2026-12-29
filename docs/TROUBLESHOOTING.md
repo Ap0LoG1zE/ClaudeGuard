@@ -4,7 +4,7 @@
 
 ## 启动和配置
 
-- **旧快捷方式无响应**　删除指向 `start_stack.ps1` 或带 `--start-stack` 的旧快捷方式。用普通用户双击安装目录中的 `ClaudeGuard.exe`。客户端快捷方式分别使用 `--launch claude` 和 `--launch codex`。
+- **旧快捷方式无响应**　删除指向 `start_stack.ps1` 或带 `--start-stack`、`--tray` 等旧参数 的旧快捷方式。用普通用户双击安装目录中的 `ClaudeGuard.exe`。客户端快捷方式分别使用 `--launch claude` 和 `--launch codex`。
 - **配置未通过**　核对 `runtime\settings.json` 中的物理网卡、节点、端口和预期出口 IPv4，以及 `runtime\config.json` 中的环境要求。专用代理不要求启动 Clash Verge、TUN 或系统代理。详见 [配置说明](../README.md#首次配置)。
 - **更新后路径失效**　确认已为当前用户安装客户端，重新打开 Guard，按需授权同步程序路径与防火墙。等待防护就绪后再打开客户端。
 - **Codex 程序包身份错误**　检查 Windows 的应用执行别名和 Codex 安装。旧进程收到切换通知后请先保存工作，再完全退出，等待 Guard 重开。

@@ -11,7 +11,6 @@ namespace ClaudeGuard
     public class TrayContext : ApplicationContext
     {
         private readonly GuardConfig cfg;
-        private readonly GuardEngine engine;
         private readonly NotifyIcon icon;
         private readonly ContextMenuStrip menu;
         private readonly ToolStripMenuItem statusItem;
@@ -19,10 +18,6 @@ namespace ClaudeGuard
         private readonly SynchronizationContext ui;
         private readonly Icon iconGreen, iconRed, iconGray;
         private volatile bool quitting = false;
-        private string lastKey = "";
-        private bool hadFirst = false;
-        private bool readyNotified = false;
-
         private bool proxyReadyNotified = false;
         private readonly TransparentTray transparent;
         private readonly EventWaitHandle showWindow;
@@ -74,15 +69,14 @@ namespace ClaudeGuard
 
         internal void QueueStartup()
         {
-            if (transparent != null) ui.Post(delegate { if (!quitting) transparent.Start(); },null);
+            ui.Post(delegate { if (!quitting) transparent.Start(); },null);
         }
 
-        public TrayContext(GuardConfig config, bool proxyMode, EventWaitHandle show)
+        public TrayContext(GuardConfig config, EventWaitHandle show)
         {
             cfg = config;
             ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
             showWindow = show;
-            if (!proxyMode) SanitizerRunner.EnsureDirs();
             iconGreen = MakeIcon(Color.FromArgb(34, 197, 94));
             iconRed = MakeIcon(Color.FromArgb(239, 68, 68));
             iconGray = MakeIcon(Color.FromArgb(148, 163, 184));
@@ -90,13 +84,7 @@ namespace ClaudeGuard
             statusItem = new ToolStripMenuItem("正在启动 ClaudeGuard...");
             statusItem.Enabled = false;
             menu.Items.Add(statusItem);
-            if (!proxyMode) menu.Items.Add(new ToolStripSeparator());
-            if (proxyMode) transparent = new TransparentTray(menu, ProxyStatus, ui);
-            else
-            {
-                AddItem("立即检测出口与 TUN", delegate { engine.Wake(); });
-                AddItem("查看详细状态", delegate { ShowDetails(); });
-            }
+            transparent = new TransparentTray(menu, ProxyStatus, ui);
             menu.Items.Add(new ToolStripSeparator());
             var tools = new ToolStripMenuItem("上传工具");
             menu.Items.Add(tools);
@@ -108,10 +96,10 @@ namespace ClaudeGuard
             tools.DropDownItems.Add("打开隔离区", null, delegate { OpenFolder(SanitizerRunner.Quarantine); });
             AddItem("运行日志", delegate { OpenLog(); });
             menu.Items.Add(new ToolStripSeparator());
-            AddItem(proxyMode ? "退出 ClaudeGuard" : "退出 ClaudeGuard（保留直连封锁）", delegate { ExitGuard(true); });
+            AddItem("退出 ClaudeGuard", delegate { ExitGuard(); });
             if (!SystemInformation.HighContrast)
             {
-                new TrayMenuRenderer(menu, proxyMode ? statusItem : null);
+                new TrayMenuRenderer(menu, statusItem);
                 new TrayMenuRenderer((ToolStripDropDownMenu)tools.DropDown, null);
             }
             icon = new NotifyIcon();
@@ -119,31 +107,16 @@ namespace ClaudeGuard
             icon.Text = "ClaudeGuard 正在启动";
             icon.ContextMenuStrip = menu;
             icon.Visible = true;
-            if (proxyMode) ProxyStatus("正在启动后台防护…", false);
-            else
-            {
-                icon.DoubleClick += delegate { ShowDetails(); };
-                engine = new GuardEngine(cfg);
-                engine.Start();
-                Thread inbox = new Thread(delegate() { SanitizerRunner.InboxLoop(cfg, delegate { return quitting; }); });
-                inbox.IsBackground = true;
-                inbox.Name = "ClaudeGuard inbox";
-                inbox.Start();
-            }
+            ProxyStatus("正在启动后台防护…", false);
             uiTimer = new System.Windows.Forms.Timer();
             uiTimer.Interval = 400;
             uiTimer.Tick += delegate {
-                if (proxyMode && !quitting)
+                if (!quitting)
                 {
                     if (launchClaude != null && launchClaude.WaitOne(0)) transparent.QueueShortcut(false);
                     if (launchCodex != null && launchCodex.WaitOne(0)) transparent.QueueShortcut(true);
                 }
-                if (showWindow.WaitOne(0))
-                {
-                    if (proxyMode) transparent.Start();
-                    else ShowDetails();
-                }
-                if (!proxyMode) RefreshUi();
+                if (!quitting && showWindow.WaitOne(0)) transparent.Start();
             };
             uiTimer.Start();
         }
@@ -257,38 +230,6 @@ namespace ClaudeGuard
             catch { OpenFolder(GuardPaths.AppData); }
         }
 
-        private void ShowDetails()
-        {
-            GuardHealth h = engine.Last;
-            string state;
-            if (h.checkedAt.Length == 0) state = "正在检测";
-            else if (h.egressPending) state = "正在验证出口";
-            else if (engine.Blocked && h.healthy) state = "阻断规则清理未完成，临时规则仍生效";
-            else if (engine.Blocked) state = "代理/TUN/出口异常，已阻断并暂停受保护程序";
-            else if (h.healthy) state = h.warnings.Count > 0 ? "已防护（出口未验证）" : "已防护";
-            else state = h.admin ? "异常，见日志" : "异常，未提升权限，阻断未生效";
-            string fp = "不可用";
-            if (h.fingerprint != null && h.fingerprint.available)
-            {
-                fp = h.fingerprint.total + "/100 (" + h.fingerprint.band + ")";
-                if (h.fingerprint.hits.Count > 0) fp += " · " + string.Join("; ", h.fingerprint.hits.ToArray());
-            }
-            string msg = "状态: " + state +
-                "\r\n管理员权限: " + h.admin +
-                "\r\nTUN: " + h.tunDetail +
-                "\r\n代理出口: " + h.proxy.ip + " / " + h.proxy.country + " / " + h.proxy.region +
-                "\r\n直连采样(经 TUN): " + h.direct.ip + " / " + h.direct.country + " / " + h.direct.region +
-                "\r\n系统时区: " + h.timezone + " (期望 " + h.timezoneExpected + ")" +
-                "\r\n全局 IPv6: " + (h.globalIPv6.Count == 0 ? "无" : string.Join(",", h.globalIPv6.ToArray())) +
-                "\r\n原因: " + (h.reasons.Count == 0 ? "无" : string.Join("; ", h.reasons.ToArray())) +
-                "\r\n警告: " + (h.warnings.Count == 0 ? "无" : string.Join("; ", h.warnings.ToArray())) +
-                "\r\nFuckClaude 指纹(静态复刻): " + fp +
-                "\r\n直连封锁: " + (engine.DirectLockApplied ? "已启用（Claude 仅可走本地代理）" : "未启用/失败，见日志") +
-                "\r\n安全上传区: " + SanitizerRunner.Cleaned +
-                "\r\n日志: " + GuardPaths.LogFile;
-            MessageBox.Show(msg, "ClaudeGuard 状态", MessageBoxButtons.OK, MessageBoxIcon.Information);
-        }
-
         private void ChooseFiles()
         {
             using (OpenFileDialog dlg = new OpenFileDialog())
@@ -330,49 +271,11 @@ namespace ClaudeGuard
             }
         }
 
-        private void RefreshUi()
+        private void ExitGuard()
         {
-            GuardHealth h = engine.Last;
-            string key;
-            string text;
-            Icon use;
-            if (h.checkedAt.Length == 0) { key = "starting"; text = "ClaudeGuard: 正在检测"; use = iconGray; }
-            else if (h.egressPending) { key = "checking"; text = "ClaudeGuard: 正在验证出口"; use = iconGray; }
-            else if (engine.Blocked) { key = "blocked"; text = h.healthy ? "ClaudeGuard: 临时阻断规则清理失败 · 仍在限制出站" : "ClaudeGuard: 已阻断并暂停受保护程序 · " + (h.reasons.Count > 0 ? h.reasons[0] : "unhealthy"); use = iconRed; }
-            else if (h.healthy && engine.Running) { key = "protected"; text = "ClaudeGuard: 已防护 · 可打开 Claude" + (h.warnings.Count > 0 ? " · 出口未验证" : " · " + h.proxy.country + "/" + h.proxy.region); use = iconGreen; }
-            else if (!h.admin) { key = "unarmed"; text = "ClaudeGuard: 未受保护 · 需要管理员"; use = iconGray; }
-            else { key = "unhealthy"; text = "ClaudeGuard: 未受保护 · 检查异常，见日志"; use = iconGray; }
-            icon.Icon = use;
-            icon.Text = text.Length > 63 ? text.Substring(0, 63) : text;
-            statusItem.Text = text.Length > 70 ? text.Substring(0, 70) : text;
-            if (key != lastKey)
-            {
-                if (key == "protected" && !readyNotified)
-                {
-                    readyNotified = true;
-                    if (h.warnings.Count > 0)
-                        icon.ShowBalloonTip(5000, "ClaudeGuard 出口未验证", "本地检查通过，但出口验证暂无结果。请先确认网络出口，再打开 Claude Desktop。", ToolTipIcon.Warning);
-                    else
-                        icon.ShowBalloonTip(5000, "ClaudeGuard 环境正常", "环境检查通过，现在可以打开 Claude Desktop。", ToolTipIcon.Info);
-                }
-                else if (hadFirst)
-                {
-                    if (key == "blocked") icon.ShowBalloonTip(5000, "ClaudeGuard 已阻断 Claude 出站", "代理、TUN 或出口检查未通过，受保护的 Edge / Claude 程序已暂停。\r\n" + (h.reasons.Count > 0 ? h.reasons[0] : ""), ToolTipIcon.Warning);
-                    else if (key == "protected") icon.ShowBalloonTip(3000, "ClaudeGuard 已恢复防护", h.warnings.Count > 0 ? "本地检查通过；出口验证暂无结果。受保护程序已恢复运行。" : "代理出口验证通过，已恢复防护，受保护程序已恢复运行。", ToolTipIcon.Info);
-                    else if (key == "unarmed") icon.ShowBalloonTip(5000, "ClaudeGuard 未提升权限", "当前只能监测，无法写入防火墙阻断规则。", ToolTipIcon.Warning);
-                }
-                hadFirst = true;
-                lastKey = key;
-            }
-        }
-
-        private void ExitGuard(bool ask)
-        {
-            if (transparent == null && ask && MessageBox.Show("退出会停止代理健康监测并移除临时阻断规则。\r\n常驻直连封锁（ClaudeGuard-Lock-*）仍保留，Claude Desktop 仍只能经本地代理联网。\r\n如需一并解除，可在退出后运行 ClaudeGuard.exe --unlock-direct-lock。\r\n确定退出？", "ClaudeGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             quitting = true;
             uiTimer.Stop();
-            if (transparent != null) transparent.Dispose();
-            if (engine != null) engine.Stop(true);
+            transparent.Dispose();
             icon.Visible = false;
             icon.Dispose();
             ExitThread();

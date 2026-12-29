@@ -102,8 +102,8 @@ try {
     if ($null -ne $type.GetMethod('ShowProxy', $anyInstance)) {
         throw 'Pending integration: TrayContext is still the legacy visible-window implementation; refusing to instantiate it'
     }
-    $ctor = $type.GetConstructor($anyInstance, $null, [Type[]]@($asm.GetType('ClaudeGuard.GuardConfig', $true), [bool], [System.Threading.EventWaitHandle]), $null)
-    if ($null -eq $ctor) { throw 'TrayContext(GuardConfig, bool, EventWaitHandle) constructor not found' }
+    $ctor = $type.GetConstructor($anyInstance, $null, [Type[]]@($asm.GetType('ClaudeGuard.GuardConfig', $true), [System.Threading.EventWaitHandle]), $null)
+    if ($null -eq $ctor) { throw 'TrayContext(GuardConfig, EventWaitHandle) constructor not found' }
 
     foreach ($name in @('LOCALAPPDATA', 'APPDATA', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'TEMP', 'TMP', 'CLAUDEGUARD_RUNTIME')) {
         $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
@@ -120,12 +120,11 @@ try {
     $syntheticTools = Join-Path $envRoot 'SyntheticTools'
     $config.pythonExe = Join-Path $syntheticTools 'python.exe'
     $config.sanitizerScript = Join-Path $syntheticTools 'sanitize_uploads.py'
-    $config.tunAdapterName = 'ClaudeGuard-Synthetic-None'
     $show = New-Object System.Threading.EventWaitHandle -ArgumentList @($false, [System.Threading.EventResetMode]::AutoReset)
 
     $before = @(Get-SettingsSnapshot)
     if ($before.Count -ne 0) { throw 'Synthetic settings sandbox was not empty before init' }
-    $ctx = $ctor.Invoke([object[]]@($config.PSObject.BaseObject, $true, $show.PSObject.BaseObject))
+    $ctx = $ctor.Invoke([object[]]@($config.PSObject.BaseObject, $show.PSObject.BaseObject))
     if ($null -eq $ctx) { throw 'TrayContext constructor returned null' }
 
     $menu = $menuField.GetValue($ctx)

@@ -23,6 +23,8 @@ Windows 托盘工具，为 Claude Desktop 提供专用代理、按程序生效�
 
 如已有 ProxiFyre，先确认它专供 Guard 使用。安装程序不会自动替换不兼容的服务。已有其他软件使用该服务时，请先停止安装。安装包不包含 Claude、Codex 客户端或代理节点。
 
+源码版已移除旧版监控命令。无参数启动托盘，专用快捷方式使用 `--launch claude` 或 `--launch codex`，诊断和防火墙核验使用 [透明代理命令](docs/WINDOWS_TRANSPARENT.md)。已有配置中的旧 TUN 和系统代理字段会被忽略。
+
 ## 首次配置
 
 ### 1. 专用代理 · `runtime\settings.json`
