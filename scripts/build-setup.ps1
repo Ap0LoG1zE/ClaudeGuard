@@ -49,7 +49,7 @@ foreach($item in 'assets','scripts','src','tests','docs','config.example.json'){
 }
 & pwsh -NoProfile -File "$stage\scripts\build.ps1"
 if($LASTEXITCODE -or !(Test-Path "$stage\bin\ClaudeGuard.exe")){throw 'Guard build failed'}
-$refs='System.Core','System.Drawing','System.Windows.Forms','System.Web.Extensions','Microsoft.CSharp','System.IO.Compression','System.IO.Compression.FileSystem' | ForEach-Object {"/reference:$_.dll"}
+$refs='System.Core','System.Drawing','System.Windows.Forms','System.Web.Extensions','System.Management','Microsoft.CSharp','System.IO.Compression','System.IO.Compression.FileSystem' | ForEach-Object {"/reference:$_.dll"}
 $sources=Get-ChildItem src/guard/*.cs | ForEach-Object FullName
 & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /main:Prepare /optimize+ /codepage:65001 "/out:$stage\Prepare.exe" @refs @sources "$root\installer\Prepare.cs"
 if($LASTEXITCODE){throw 'Helper build failed'}

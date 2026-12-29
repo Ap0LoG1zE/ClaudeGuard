@@ -7,7 +7,7 @@ if (-not (Test-Path $csc)) { throw 'csc.exe (.NET Framework 4.x) not found' }
 
 $bin = Join-Path $root 'bin'
 New-Item -ItemType Directory -Force $bin | Out-Null
-$refs = @('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Web.Extensions.dll', 'Microsoft.CSharp.dll') |
+$refs = @('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Web.Extensions.dll', 'System.Management.dll', 'Microsoft.CSharp.dll') |
     ForEach-Object { '/reference:' + $_ }
 $sources = Get-ChildItem (Join-Path $root 'src\guard') -Filter *.cs | ForEach-Object FullName
 $icon = Join-Path $root 'assets\claude-white.ico'

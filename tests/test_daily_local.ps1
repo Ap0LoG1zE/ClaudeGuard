@@ -17,7 +17,6 @@ function Key($cfg){$t.GetProperty('NodeKey',$i).GetValue($cfg,$null)}
 function Cached { $v.GetMethod('Matches',$s).Invoke($null,@($file,(Key (Config)),$opts)) }
 $exe="$d\DailyTest.exe"
 $job=$a.GetType('ClaudeGuard.TransparentJob')
-$client=$job.GetMethod('Client',$s).Invoke($null,@())
 $change=$a.GetType('ClaudeGuard.ClientPause').GetMethod('Change',$s)
 try {
     if(Cached){throw 'Fresh node accepted'}
@@ -56,9 +55,8 @@ try {
     [IO.File]::WriteAllText($file,'invalid')
     if(Cached){throw 'Corrupt cache accepted'}
     Copy-Item "$env:SystemRoot\System32\ping.exe" $exe
-    $p=$job.GetMethod('StartWithProxy',$i).Invoke($client,@($exe,'-n 6 127.0.0.1',$d,20202))
-    $client.Dispose()
-    if($p.WaitForExit(250)){throw 'Client terminated on job disposal'}
+    $p=$job.GetMethod('StartWithProxy',$s).Invoke($null,@($exe,'-n 6 127.0.0.1',$d,20202))
+    if($p.WaitForExit(250)){throw 'Client exited early'}
     $change.Invoke($null,@($d,[string[]]@($exe),$true))
     Start-Sleep -Milliseconds 250
     if(!(Get-ChildItem "$d\paused\*.pause") -or !(Get-Process -Id $p.Id).Threads.Where({$_.WaitReason -eq 'Suspended'})){throw 'Pause failed'}
@@ -66,7 +64,6 @@ try {
     if(!$p.WaitForExit(7500) -or $p.ExitCode){throw 'Client did not finish normally'}
     'Daily checks, cache, app profiles, client survival, suspend and resume passed.'
 }finally{
-    $client.Dispose()
     if($p -and !$p.HasExited){$change.Invoke($null,@($d,[string[]]@($exe),$false));[void]$p.WaitForExit(7500)}
     foreach($f in $file,$exe,"$d\app-env.json"){[IO.File]::Delete($f)}
     if(Test-Path "$d\paused"){[IO.Directory]::Delete("$d\paused")}

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -8,7 +7,7 @@ using System.Text;
 
 namespace ClaudeGuard
 {
-    // The child must never execute before KILL_ON_JOB_CLOSE applies to its tree.
+    // Only the proxy core uses a kill-on-close job. Desktop launches are independent.
     internal sealed class TransparentJob : IDisposable
     {
         [StructLayout(LayoutKind.Sequential)]
@@ -33,23 +32,12 @@ namespace ClaudeGuard
         [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr process, int code);
         [DllImport("kernel32.dll")] static extern bool TerminateJobObject(IntPtr job, int code);
         [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
-        [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
 
         private IntPtr handle;
-        // Unrelated pre-existing jobs cannot share a single nested child job.
-        readonly List<TransparentJob> nested = new List<TransparentJob>();
-        // Only handles created by this instance's StartWithProxy call path are trusted roots.
-        readonly List<IntPtr> trusted = new List<IntPtr>();
-        readonly bool terminateOnClose;
-        internal TransparentJob() : this(true) { }
-        internal static TransparentJob Client() { return new TransparentJob(false); }
-
-        private TransparentJob(bool terminate)
+        internal TransparentJob()
         {
-            terminateOnClose = terminate;
             handle = CreateJobObject(IntPtr.Zero, IntPtr.Zero);
             if (handle == IntPtr.Zero) throw new Win32Exception();
-            if (!terminate) return;
             // JOBOBJECT_EXTENDED_LIMIT_INFORMATION, BasicLimitInformation.LimitFlags
             byte[] limits = new byte[IntPtr.Size == 8 ? 144 : 112];
             BitConverter.GetBytes(0x2000).CopyTo(limits, 16);
@@ -92,33 +80,32 @@ namespace ClaudeGuard
 
         internal Process Start(string exe, string args, string cwd)
         {
-            return Launch(exe, args, cwd, 0, false);
+            if (handle == IntPtr.Zero) throw new ObjectDisposedException("job");
+            return Launch(exe, args, cwd, 0, handle);
         }
 
-        internal Process StartClaude(string exe, int port)
+        internal static Process StartClaude(string exe, int port)
         {
             if (port < 1024 || port > 65535) throw new ArgumentOutOfRangeException("port");
             return StartWithProxy(exe, "--proxy-server=socks5://127.0.0.1:" + port, Path.GetDirectoryName(exe), port);
         }
 
-        internal Process StartCodex(string exe, int port)
+        internal static Process StartCodex(string exe, int port)
         {
             if (port < 1024 || port > 65535) throw new ArgumentOutOfRangeException("port");
             // Match the registered MSIX shortcut for taskbar grouping and icon lookup.
             // Keep CreateProcess so the proxy environment is established before resume.
             return Launch(exe, "--proxy-server=" + AppProxy.Endpoint(port),
-                Path.GetDirectoryName(exe), port, true, "OpenAI.Codex_2p2nqsd0c76g0!App");
+                Path.GetDirectoryName(exe), port, IntPtr.Zero, "OpenAI.Codex_2p2nqsd0c76g0!App");
         }
 
-        internal Process StartWithProxy(string exe, string args, string cwd, int proxyPort)
+        internal static Process StartWithProxy(string exe, string args, string cwd, int proxyPort)
         {
-            // The caller's chosen entry point is the trust boundary; the environment port may be zero.
-            return Launch(exe, args, cwd, proxyPort, true);
+            return Launch(exe, args, cwd, proxyPort, IntPtr.Zero);
         }
 
-        Process Launch(string exe, string args, string cwd, int proxyPort, bool trustedRoot, string appId = null)
+        static Process Launch(string exe, string args, string cwd, int proxyPort, IntPtr job, string appId = null)
         {
-            if (handle == IntPtr.Zero) throw new ObjectDisposedException("job");
             Startup si = new Startup { size = Marshal.SizeOf(typeof(Startup)) };
             Child child;
             var cmd = new StringBuilder("\"" + exe + "\" " + args);
@@ -139,27 +126,21 @@ namespace ClaudeGuard
                 Marshal.FreeHGlobal(si.title);
                 Marshal.FreeHGlobal(env);
             }
-            bool keep = false;
+            Process result = null;
             try
             {
-                if (!AssignProcessToJobObject(handle, child.process)) throw new Win32Exception();
-                var result = Process.GetProcessById(child.pid);
+                if (job != IntPtr.Zero && !AssignProcessToJobObject(job, child.process)) throw new Win32Exception();
+                result = Process.GetProcessById(child.pid);
                 // Pin the process handle before resuming a possibly short-lived child.
                 var pinned = result.Handle;
                 if (ResumeThread(child.thread) != 1) throw new Win32Exception();
-                // The retained native handle keeps this exact process identity, never a PID lookup.
-                if (trustedRoot)
-                {
-                    lock (trusted) trusted.Add(child.process);
-                    keep = true;
-                }
                 return result;
             }
-            catch { TerminateProcess(child.process, 1); throw; }
+            catch { TerminateProcess(child.process, 1); if (result != null) result.Dispose(); throw; }
             finally
             {
                 CloseHandle(child.thread);
-                if (!keep) CloseHandle(child.process);
+                CloseHandle(child.process);
             }
         }
 
@@ -167,20 +148,7 @@ namespace ClaudeGuard
         static extern IntPtr OpenProcess(int access, bool inherit, int pid);
         [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
         static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder path, ref int length);
-        [DllImport("kernel32.dll", SetLastError=true)]
-        static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool member);
-
         static readonly int Session = Process.GetCurrentProcess().SessionId;
-
-        // Auxiliary processes are captured for isolation, never promoted to trusted desktop roots.
-        bool Owns(IntPtr query)
-        {
-            bool member;
-            if (IsProcessInJob(query, handle, out member) && member) return true;
-            foreach (var child in nested)
-                if (IsProcessInJob(query, child.handle, out member) && member) return true;
-            return false;
-        }
 
         internal static string TargetName(string executable)
         {
@@ -190,90 +158,32 @@ namespace ClaudeGuard
                 executable.IndexOf(@"\OpenAI\Codex\bin\", StringComparison.OrdinalIgnoreCase) >= 0 ? "Codex CLI" : "Codex";
         }
 
-        bool OwnedBy(IntPtr query, TransparentJob[] managed)
+        // Read-only path and session check. Never claim ownership or queue a restart.
+        internal static void FindDesktop(string executable, System.Collections.Generic.Dictionary<int,long> found)
         {
-            if (Owns(query)) return true;
-            if (managed == null) return false;
-            foreach (TransparentJob other in managed)
-                if (other != null && !Object.ReferenceEquals(other, this) && other.Owns(query)) return true;
-            return false;
-        }
-
-        internal void Capture(string executable, params TransparentJob[] managed)
-        {
-            for (int i = nested.Count - 1; i >= 0; --i)
+            var candidates = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executable));
+            try
             {
-                if (nested[i].Occupied) continue;
-                nested[i].Dispose();
-                nested.RemoveAt(i);
-            }
-            foreach (var candidate in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executable)))
-            using (candidate)
-            {
-                IntPtr query = OpenProcess(0x1000, false, candidate.Id);
-                if (query == IntPtr.Zero) continue;
-                try
+                var path = new StringBuilder(32768);
+                foreach (var candidate in candidates)
                 {
-                    var path = new StringBuilder(32768);
-                    int length = path.Capacity;
-                    if (!QueryFullProcessImageName(query, 0, path, ref length) ||
-                        !String.Equals(path.ToString(), executable, StringComparison.OrdinalIgnoreCase) ||
-                        candidate.SessionId != Session) continue;
-                    if (OwnedBy(query, managed)) continue;
-                    bool inJob;
-                    bool separate = IsProcessInJob(query, IntPtr.Zero, out inJob) && inJob;
-                    TransparentJob branch = separate ? new TransparentJob(terminateOnClose) : null;
-                    IntPtr process = OpenProcess(0x101, false, candidate.Id);
+                    IntPtr query = IntPtr.Zero;
                     try
                     {
-                        if (process != IntPtr.Zero && AssignProcessToJobObject(separate ? branch.handle : handle, process))
-                        {
-                            if (separate) { nested.Add(branch); branch = null; }
-                            continue;
-                        }
-                        int error = Marshal.GetLastWin32Error();
-                        if (candidate.HasExited || OwnedBy(query, managed)) continue;
-                        string name = TargetName(executable);
-                        GuardLog.Write("Capture failed: " + name + " PID=" + candidate.Id +
-                            " nested=" + separate + " operation=" + (process == IntPtr.Zero ? "open" : "assign") + " win32=" + error);
-                        throw new InvalidDataException("无法接管 " + name + "（PID " + candidate.Id +
-                            "，系统错误 " + error + "）。请保存工作并退出该程序，再从托盘启动。");
+                        if (candidate.SessionId != Session) continue;
+                        query = OpenProcess(0x1000, false, candidate.Id);
+                        if (query == IntPtr.Zero) continue;
+                        int length = path.Capacity;
+                        if (QueryFullProcessImageName(query, 0, path, ref length) &&
+                            String.Equals(path.ToString(), executable, StringComparison.OrdinalIgnoreCase))
+                            found[candidate.Id] = candidate.StartTime.ToUniversalTime().Ticks;
                     }
-                    finally
-                    {
-                        if (process != IntPtr.Zero) CloseHandle(process);
-                        if (branch != null) branch.Dispose();
-                    }
+                    catch (InvalidOperationException) { }
+                    catch (Win32Exception) { }
+                    finally { if (query != IntPtr.Zero) CloseHandle(query); }
                 }
-                finally { CloseHandle(query); }
             }
-        }
-
-        // Read-only observation of an externally launched desktop. It deliberately does not
-        // assign that process to this job, inspect its command line/environment, or stop it.
-        internal bool ObserveExternal(string executable)
-        {
-            bool running = false;
-            foreach (var candidate in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executable)))
-            using (candidate)
-            {
-                IntPtr query = IntPtr.Zero;
-                try
-                {
-                    query = OpenProcess(0x1000, false, candidate.Id);
-                    if (query == IntPtr.Zero) continue;
-                    var path = new StringBuilder(32768);
-                    int length = path.Capacity;
-                    if (!QueryFullProcessImageName(query, 0, path, ref length) ||
-                        !String.Equals(path.ToString(), executable, StringComparison.OrdinalIgnoreCase) ||
-                        candidate.SessionId != Session || Owns(query)) continue;
-                    running = true;
-                }
-                catch (InvalidOperationException) { }
-                catch (Win32Exception) { }
-                finally { if (query != IntPtr.Zero) CloseHandle(query); }
-            }
-            return running;
+            finally { foreach (var candidate in candidates) candidate.Dispose(); }
         }
 
         bool HasProcesses()
@@ -286,60 +196,19 @@ namespace ClaudeGuard
             return BitConverter.ToUInt32(counts, 40) != 0;
         }
 
-        // True only while a main process started by this instance is alive. Captured
-        // processes and orphaned descendants do not keep a desktop button in "running".
-        internal bool Active
-        {
-            get
-            {
-                bool running = false;
-                lock (trusted)
-                {
-                    for (int i = trusted.Count - 1; i >= 0; --i)
-                    {
-                        // WAIT_TIMEOUT means this exact process handle is not signaled (still alive).
-                        if (WaitForSingleObject(trusted[i], 0) == 0x102) running = true;
-                        else
-                        {
-                            CloseHandle(trusted[i]);
-                            trusted.RemoveAt(i);
-                        }
-                    }
-                }
-                return running;
-            }
-        }
-
-        // Real occupancy, including captured and residual processes, for cleanup/lifecycle only.
-        internal bool Occupied
-        {
-            get
-            {
-                if (HasProcesses()) return true;
-                foreach (var child in nested) if (child.Occupied) return true;
-                return false;
-            }
-        }
+        internal bool Occupied { get { return HasProcesses(); } }
 
         public void Dispose()
         {
             if (handle == IntPtr.Zero) return;
             try
             {
-                foreach (var child in nested) child.Dispose();
-                nested.Clear();
-                if (!terminateOnClose) return;
                 TerminateJobObject(handle, 1);
                 var timer = Stopwatch.StartNew();
                 while (timer.ElapsedMilliseconds < 3000 && Occupied) System.Threading.Thread.Sleep(10);
             }
             finally
             {
-                lock (trusted)
-                {
-                    foreach (IntPtr process in trusted) CloseHandle(process);
-                    trusted.Clear();
-                }
                 CloseHandle(handle);
                 handle = IntPtr.Zero;
             }

@@ -59,7 +59,7 @@ function Assert-ClockRejected([string]$name, [string]$before, [string]$after, [s
 try {
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
-    $refs = @('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Web.Extensions.dll', 'Microsoft.CSharp.dll') | ForEach-Object { '/reference:' + $_ }
+    $refs = @('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Web.Extensions.dll', 'System.Management.dll', 'Microsoft.CSharp.dll') | ForEach-Object { '/reference:' + $_ }
     $sources = @(Get-ChildItem -LiteralPath (Join-Path $root 'src\guard') -Filter '*.cs' -File | ForEach-Object { $_.FullName })
     if ($sources.Count -eq 0) { throw 'src\guard sources not found' }
     $resources = @(
@@ -184,7 +184,7 @@ try {
     $setCodex.Invoke($controller, @($true))
     if ($menu.Items[2].Text -cne '启动 Codex' -or !$menu.Items[2].Enabled) { throw 'Codex launch unavailable after opt-in' }
     $setCodex.Invoke($controller, @($false))
-    if ($menu.Items.Count -ne 8 -or $menu.Items[2].Tag -cne '已接管' -or $menu.Items[2].Enabled) { throw 'Codex launch state or menu duplication' }
+    if ($menu.Items.Count -ne 8 -or $menu.Items[2].Tag -cne '运行中' -or $menu.Items[2].Enabled) { throw 'Codex launch state or menu duplication' }
     if ($menu.DropShadowEnabled -or $items[$firstFileTool].DropDown.DropShadowEnabled) { throw 'Directional shadow still enabled' }
     $draw = $asm.GetType('ClaudeGuard.MenuShadow',$true).GetMethod('Draw',[Reflection.BindingFlags]'NonPublic,Static')
     $shadow = $draw.Invoke($null,@([Drawing.Size]::new(200,100),14,8))
@@ -198,14 +198,21 @@ try {
     try {
         $update = $testTray.GetType().GetMethod('OnProgress',$anyInstance)
         $session = $asm.GetType('ClaudeGuard.TransparentSession',$true)
-        foreach($case in @('Checking,检查中…','ExternalDesktop,等待退出','Attached,已接管','Ready,可启动')){
+        foreach($case in @('Checking,检查中…','Waiting,等待退出','Running,运行中','Ready,可启动')){
             $key,$label = $case.Split(',')
             $msg = if ($key -eq 'Checking') { 'Checking' } else { $session.GetField($key,[Reflection.BindingFlags]'NonPublic,Static').GetRawConstantValue() }
             $update.Invoke($testTray,@($msg))
             $row = $testMenu.Items[0]
             if ($row.Tag -cne $label -or $row.Enabled -ne ($key -eq 'Ready') -or $row.AccessibleDescription -cne $label) { throw "Claude state $key" }
         }
+        $notice = $testTray.GetType().GetMethod('ReadyMessage',$anyInstance)
+        if ($notice.Invoke($testTray,@()) -notlike '*启动 Claude Desktop。') { throw 'Claude only notice' }
+        $setCodex.Invoke($testTray,@($true))
+        if ($notice.Invoke($testTray,@()) -notlike '*启动 Claude Desktop 和 Codex。') { throw 'Both apps notice' }
         $row.PerformClick()
+        if ($notice.Invoke($testTray,@()) -notlike '*启动 Codex。') { throw 'Codex only notice' }
+        $setCodex.Invoke($testTray,@($false))
+        if ($null -ne $notice.Invoke($testTray,@())) { throw 'No app ready' }
         if ($row.Enabled -or $row.Tag -cne '启动中…') { throw 'Claude launch status missing' }
     } finally { $testMenu.Dispose() }
     Write-Host 'Claude status transitions and four-sided shadow passed'

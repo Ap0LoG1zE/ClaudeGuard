@@ -45,27 +45,19 @@ try {
     foreach ($file in $target,$control) { Copy-Item "$env:SystemRoot\System32\ping.exe" $file }
     $unrelated = Start-Process $control '-n 30 127.0.0.1' -PassThru -WindowStyle Hidden
     $manual = Start-Process $target '-n 30 127.0.0.1' -PassThru -WindowStyle Hidden
-    $observe = $type.GetMethod('ObserveExternal', [Reflection.BindingFlags]'NonPublic,Instance')
-    if (!$observe.Invoke($job,@([string]$target))) {throw 'External desktop missing'}
-    if ($type.GetProperty('Occupied',[Reflection.BindingFlags]'NonPublic,Instance').GetValue($job,$null)) {throw 'Observation captured an external instance'}
-    $capture = $type.GetMethod('Capture', [Reflection.BindingFlags]'NonPublic,Instance')
-    1..2 | ForEach-Object { $capture.Invoke($job, @([string]$target,$null)) }
-    if (!$active.GetValue($job, $null)) { throw 'Manual launch not captured' }
-    if ($type.GetProperty('Active',[Reflection.BindingFlags]'NonPublic,Instance').GetValue($job,$null)) { throw 'Captured process reported as trusted' }
-    # Separate application workspaces can already belong to unrelated Windows jobs.
-    $left = [Activator]::CreateInstance($type, $true)
-    $right = [Activator]::CreateInstance($type, $true)
-    try {
-        $p1=$start.Invoke($left,@([string]$target,'-n 30 127.0.0.1',[string]$root))
-        $p2=$start.Invoke($right,@([string]$target,'-n 30 127.0.0.1',[string]$root))
-        1..3 | ForEach-Object {$capture.Invoke($job,@([string]$target,$null))}
-        if ($p1.HasExited -or $p2.HasExited -or $unrelated.HasExited) {throw 'Capture disturbed live jobs'}
-        $job.Dispose()
-        if (!$p1.WaitForExit(3000) -or !$p2.WaitForExit(3000)) {throw 'Nested jobs escaped shutdown'}
-        Write-Host 'Separate existing Windows job trees captured and closed'
-    } finally { $left.Dispose();$right.Dispose() }
-    if (!$manual.WaitForExit(3000) -or $unrelated.HasExited) { throw 'External process isolation failed' }
-    Write-Host 'Manual capture, repeated capture and same-name isolation passed'
+    $flags = [Reflection.BindingFlags]'Static,NonPublic'
+    $find = $type.GetMethod('FindDesktop',$flags)
+    $found = New-Object 'System.Collections.Generic.Dictionary[int,long]'
+    $find.Invoke($null,@([string]$target,$found.PSObject.BaseObject))
+    if (!$found.ContainsKey($manual.Id) -or $found.ContainsKey($unrelated.Id)) { throw 'Wrong process matched' }
+    $job.Dispose()
+    if ($manual.HasExited -or $unrelated.HasExited) { throw 'Manual client disturbed' }
+    $manual.Kill()
+    if (!$manual.WaitForExit(3000)) { throw 'Fixture did not close' }
+    $found.Clear()
+    $find.Invoke($null,@([string]$target,$found.PSObject.BaseObject))
+    if ($found.Count) { throw 'Unrelated process matched after exit' }
+    Write-Host 'Read-only path and same-name isolation passed'
 } finally {
     $job.Dispose()
     foreach ($p in $manual,$unrelated) {

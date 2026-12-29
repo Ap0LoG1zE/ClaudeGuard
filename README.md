@@ -1,16 +1,16 @@
-# ClaudeGuard 0.3.5
+# ClaudeGuard 0.3.6
 
 Windows 托盘工具，为 Claude Desktop 提供专用代理、按程序生效的常驻出站封锁和启动前环境检查。也支持 Codex、Claude Code 和上传文件元数据清理。
 
-**[下载 Windows x64 安装包](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.5/ClaudeGuard-0.3.5-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.3.5) · [环境配置 Skill](skills/claude-local-env/SKILL.md) · [Ubuntu 版](ubuntu/README.md)
+**[下载 Windows x64 安装包](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.6/ClaudeGuard-0.3.6-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.3.6) · [环境配置 Skill](skills/claude-local-env/SKILL.md) · [Ubuntu 版](ubuntu/README.md)
 
-[查看部署流程图](docs/deployment.svg)
+[部署流程图](docs/deployment.svg) · [启动与退出说明](docs/WINDOWS_TRANSPARENT.md#从启动到退出)
 
 ## 安装
 
 需要 Windows 10/11 x64、.NET Framework 4.7.2 或更高版本，以及当前用户安装的正式版 Claude Desktop x64。请先保存工作，退出旧版 Guard、Claude 和 Codex。首次启用防护可能中断已运行的会话。
 
-1. 运行 `ClaudeGuard-0.3.5-win-x64-Setup.exe`，勾选创建专用桌面快捷方式。安装包和 Guard 均未签名。
+1. 运行 `ClaudeGuard-0.3.6-win-x64-Setup.exe`，勾选创建专用桌面快捷方式。安装包和 Guard 均未签名。
 2. 选择当前用户可写且其他普通用户不能修改的本地目录。本次发布的离线包内含校验过的 Mihomo 和 ProxiFyre 安装程序。在线版从上游下载并校验这些组件。系统运行库仍可能需要联网。确认系统提示后，按需安装专用服务和驱动。若系统要求重启，请重启后再继续。
 3. 打开安装目录的 `runtime`，按下节配置两个 JSON 文件。安装结束不会自动打开 Guard、Claude 或 Codex。
 4. 用普通用户双击 **ClaudeGuard.exe**。等待 Windows 通知防护就绪，再右键托盘图标启动 Claude Desktop 或 Codex。
@@ -59,13 +59,13 @@ Guard 版本或目标应用变化、摘要缺失或损坏、初始化未完成�
 
 ## 日常使用
 
-右键托盘图标可分别查看 Claude Desktop 和 Codex 的状态。看到「可启动」即可点击，显示「等待退出」时请先保存工作并彻底退出对应应用。
+右键托盘图标可分别查看 Claude Desktop 和 Codex 的状态。看到「可启动」即可点击，「运行中」表示已按配置启动或识别到匹配的代理参数，不代表已验证网络出口。「未确认」表示暂时无法核实启动参数。
 
-- **打开 Guard** 会核对应用版本、Windows 防火墙和专用服务，启动独立代理并按需验证出口。首次写入或更新规则时可能请求管理员授权。未通过检查时托盘会显示原因。
-- **启动应用** 可双击桌面的 **Claude (Guard)** 或 **Codex (Guard)**。Guard 检查通过后才启动所选应用。Codex 快捷方式使用黑色圆角底和白色标志。Claude 图标取自本机已安装的应用，缺少图标时使用 Guard 图标。单独打开 Guard 不启动客户端。已从其他入口运行的桌面实例请按 Windows 通知操作。
+- **打开 Guard** 会核对应用版本、Windows 防火墙和专用服务，启动独立代理并按需验证出口。首次写入或更新规则时可能请求管理员授权。未通过检查时托盘会显示原因。两款应用都可启动时，Windows 通知会提示“现在可以启动 Claude Desktop 和 Codex”。
+- **启动应用** 可双击桌面的 **Claude (Guard)** 或 **Codex (Guard)**。Guard 检查通过后才启动所选应用。Codex 快捷方式使用黑色圆角底和白色标志。Claude 图标取自本机已安装的应用，缺少图标时使用 Guard 图标。单独打开 Guard 不启动客户端。若应用已运行，重复请求不会排队等待下次启动。
 - **应用更新** 首次启动生成 `runtime\app-env.json`，按程序完整路径记录本地 HTTP(S) 代理和回环例外。启动及版本更新时核对并修复，使用 settings.json 顶层 port。Guard 启动桌面应用时读取并验证这一配置。不要手动编辑此文件。
-- **从原版图标打开应用** 防护就绪后，Guard 发现手动启动的 Codex 或 Claude Desktop 会发 Windows 通知。请保存工作，使用应用的退出命令完全退出。Guard 确认该应用进程已消失并复查专用代理后，自动带参数重新启动一次。无需点击托盘，不强制结束进程。关闭窗口后如果应用仍在后台，Guard 将继续等待。退出 Guard 或防护会话中断会取消本次等待。正常退出已由 Guard 启动的应用不会触发重启。
-- **代理范围** Guard 给新进程传入专用代理参数和局部 HTTP(S) 代理变量，不依赖 Clash 或全局变量。原版 EXE、开始菜单和旧任务栏图标不会自动改道。在按提示退出并由 Guard 重新启动之前，无法保证原有连接经过专用代理。
+- **从原版图标打开应用** 如果桌面主进程缺少当前专用代理参数，Guard 会发 Windows 通知并显示「等待退出」。请保存工作并完全退出对应应用。Guard 确认进程退出并复查代理后，带参数重开一次。只关闭窗口可能仍有后台进程。Guard 重启后会重新核对已有主进程的代理参数，匹配时不会要求退出。退出 Guard 会取消待重开的请求。
+- **代理范围** 托盘和 Guard 快捷方式会为新进程设置专用代理参数和局部环境变量。原版快捷方式不会读取 Guard 的 `app-env.json`。请用实际连接核实流量路径。
 - **Codex** 启用保护后，Guard 在首次启动和应用更新后核对 `%USERPROFILE%\.codex\config.toml` 的 `[shell_environment_policy.set]`，设置 HTTP_PROXY、HTTPS_PROXY 和 NO_PROXY，清除该表中的 ALL_PROXY。设置了 CODEX_HOME 时使用其目录。首次修改已有文件会保留同目录的 `config.toml.before-claudeguard.bak`。设置影响 Codex 启动的命令，退出 Guard 后仍保留，使用这些变量的命令可能无法联网。允许其他配置项包含多行提示词。代理表内无法安全合并的写法会阻止自动写入。桌面主程序和 CLI 自身的联网仍取决于启动环境。
 - **终端中的 Codex CLI** 直接输入 `codex` 不会触发桌面切换。Guard 发现 CLI 进程后不能补写它自己的环境变量。使用独立终端时，需在启动 CLI 前给该进程配置指向 Guard 本地监听端口的 HTTP_PROXY、HTTPS_PROXY，并确认没有其他代理或绕过规则。请勿将这些变量写入 Windows 全局环境。
 - **Claude Code** 启用保护后，Guard 启动时同步用户 settings.json 的 env 代理项。首次修改已有文件前保留 settings.json.before-claudeguard.bak。该设置也影响单独运行的 Claude Code，退出 Guard 后仍保留。停用防护不会自动恢复旧值。
@@ -73,6 +73,10 @@ Guard 版本或目标应用变化、摘要缺失或损坏、初始化未完成�
 - **清理文件** 可从托盘选择文件或文件夹，检查 `runtime\uploads\cleaned` 中的副本和清理报告。无法安全处理的文件进入隔离区。清理器使用独立运行环境，不修改系统 Python 或 PATH。
 
 ## 验证防护
+
+建议使用托盘或 Guard 快捷方式启动。原版入口启动后到切换完成前，应用可能使用 Clash 等本机代理。测试时曾观察到 Codex 连接 7897。通过 Guard 启动 Claude Desktop 后，采样到的 9 条 TCP 连接均指向专用 Mihomo 的 19981 端口。端口随配置变化，单次采样无法证明所有连接的出口。
+
+在源码目录运行 [连接检查脚本](scripts/watch-desktop-proxy.ps1) 可观察当前 Guard 对应的本机 TCP 连接。运行日志中的 `reason=handoff` 表示退出后自动重开，`reason=explicit` 表示用户主动启动。
 
 在安装目录打开普通用户 Windows PowerShell，运行只读审计。该命令不会启动客户端或安装规则。
 

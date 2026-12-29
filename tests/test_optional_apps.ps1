@@ -20,7 +20,7 @@ $apps = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)
 $local = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
 $codex = "$apps\WindowsApps\OpenAI.Codex_26.1218.6710.0_x64__2p2nqsd0c76g0\app"
 $code = "$local\Claude-Data\claude_pzs8sxrjxfjjc\claude-code\2.1.358\30b9c0b19dc4\claude.exe"
-$job = [Activator]::CreateInstance($asm.GetType('ClaudeGuard.TransparentJob'),$true)
+$job = $asm.GetType('ClaudeGuard.TransparentJob')
 function Assert-Rejected([scriptblock]$action) {
     try { & $action } catch {
         if ($_.Exception.GetBaseException() -is [IO.InvalidDataException]) {return}
@@ -63,14 +63,13 @@ try {
         Assert-Rejected { $parse.Invoke($null,@([string]($raw | ConvertTo-Json -Depth 8))) }
     }
     $out = Join-Path $tmp 'env.txt'
-    $start = $job.GetType().GetMethod('StartWithProxy',$instance)
-    $proc = $start.Invoke($job,@([string]$env:ComSpec,'/d /c echo %HTTP_PROXY% %HTTPS_PROXY%>env.txt',[string]$tmp,19876))
+    $start = $job.GetMethod('StartWithProxy',$flags)
+    $proc = $start.Invoke($null,@([string]$env:ComSpec,'/d /c echo %HTTP_PROXY% %HTTPS_PROXY%>env.txt',[string]$tmp,19876))
     if (!$proc.WaitForExit(4000) -or (Get-Content $out -Raw).Trim() -ne 'http://127.0.0.1:19876 http://127.0.0.1:19876') {
         throw 'Child proxy environment missing'
     }
     Write-Host 'Opt-in policy combinations, mandatory locks, unrelated paths and child proxy test passed'
 } finally {
-    $job.Dispose()
     [IO.File]::Delete($raw.desktop)
     [IO.File]::Delete((Join-Path $tmp 'env.txt'))
     [IO.Directory]::Delete($tmp)

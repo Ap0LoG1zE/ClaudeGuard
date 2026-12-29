@@ -36,7 +36,6 @@ $port=$probe.LocalEndpoint.Port
 $origin=$server.LocalEndpoint.Port
 $probe.Stop()
 $engine=[Activator]::CreateInstance($job,$true)
-$client=[Activator]::CreateInstance($job,$true)
 try{
     [IO.File]::WriteAllText("$folder\config.yaml","mixed-port: $port`nallow-lan: false`nipv6: false`nmode: rule`nrules:`n  - IP-CIDR,127.0.0.2/32,DIRECT,no-resolve`n  - MATCH,REJECT`n")
     $proc=$job.GetMethod('Start',$i).Invoke($engine,@($Core,('-d "'+$folder+'"'),$folder))
@@ -50,12 +49,11 @@ try{
     $script='$p="http://127.0.0.1:PORT"; if($env:HTTP_PROXY -ne $p -or $env:HTTPS_PROXY -ne $p -or $env:ALL_PROXY -or $env:NO_PROXY -eq "*"){exit 91}; & "$env:SystemRoot\System32\curl.exe" -q -s --max-time 4 --proxy $env:HTTP_PROXY http://127.0.0.2:ORIGIN/;exit $LASTEXITCODE'
     $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script.Replace('PORT',"$port").Replace('ORIGIN',"$origin")))
     function Invoke-TestChild {
-        $job.GetMethod('StartWithProxy',$i).Invoke($client,@("$PSHOME\powershell.exe","-NoProfile -EncodedCommand $encoded",$folder,$port))
+        $job.GetMethod('StartWithProxy',$s).Invoke($null,@("$PSHOME\powershell.exe","-NoProfile -EncodedCommand $encoded",$folder,$port))
     }
     foreach($mode in 'conflict','unset'){
     if($mode -eq 'unset'){ $env:HTTP_PROXY=$env:HTTPS_PROXY=$env:ALL_PROXY=$env:NO_PROXY=$null }
     $p=Invoke-TestChild
-    if(!$job.GetProperty('Active',$i).GetValue($client,$null)){throw 'Trusted child missing'}
     for($n=0;$n -lt 100 -and !$server.Pending() -and !$p.HasExited;$n++){Start-Sleep -Milliseconds 50}
     if(!$server.Pending()){throw "No proxy connection $($p.ExitCode)"}
     $conn=$server.AcceptTcpClient()
@@ -75,4 +73,4 @@ try{
     $p=Invoke-TestChild
     if(!$p.WaitForExit(6000) -or $p.ExitCode -ne 7 -or $server.Pending()){throw 'Fallback or unexpected failure'}
     'Loopback Mihomo: child proxy override, request and proxy outage passed'
-}finally{$engine.Dispose();$client.Dispose();$server.Stop()}
+}finally{$engine.Dispose();$server.Stop()}

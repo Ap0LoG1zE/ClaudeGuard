@@ -30,30 +30,33 @@ namespace ClaudeGuard
         private void ProxyStatus(string text, bool error)
         {
             if (quitting) return;
+            if (TransparentSession.IsPrompt(text))
+            {
+                proxyReadyNotified = true;
+                icon.ShowBalloonTip(10000, "ClaudeGuard · 切换专用代理", text, ToolTipIcon.Warning);
+                return;
+            }
             if (text == TransparentSession.Paused)
             {
                 icon.ShowBalloonTip(10000, "ClaudeGuard · 客户端已暂停", text, ToolTipIcon.Warning);
                 return;
             }
-            if (TransparentSession.IsHandoff(text))
-            {
-                proxyReadyNotified = true;
-                icon.ShowBalloonTip(10000, "ClaudeGuard · 等待应用退出", text, ToolTipIcon.Warning);
-                return;
-            }
             statusItem.ToolTipText = text;
             statusItem.AccessibleDescription = text;
             statusItem.Text = error ? "防护异常" : text == TransparentSession.Ready ? "防护已就绪" :
-                text == TransparentSession.Attached ? "防护中" : text == TransparentSession.ExternalDesktop ? "等待退出" : "正在检查…";
+                text == TransparentSession.Running ? "防护中" : text == TransparentSession.Waiting ? "等待退出" :
+                text == TransparentSession.Unknown ? "未确认" : "正在检查…";
             icon.Text = "ClaudeGuard · " + (text.Length > 44 ? text.Substring(0, 44) + "…" : text);
             bool ready = !error && text == TransparentSession.Ready;
-            bool attached = !error && text == TransparentSession.Attached;
-            icon.Icon = error ? iconRed : (ready || attached ? iconGreen : iconGray);
+            bool running = !error && text == TransparentSession.Running;
+            icon.Icon = error ? iconRed : (ready || running ? iconGreen : iconGray);
             if (error) proxyReadyNotified = false;
-            if (ready && !proxyReadyNotified)
+
+            if ((ready || running) && !proxyReadyNotified)
             {
                 proxyReadyNotified = true;
-                icon.ShowBalloonTip(5000, "ClaudeGuard 环境正常", "环境和代理检查通过，现在可以启动 Claude Desktop。", ToolTipIcon.Info);
+                string message = transparent.ReadyMessage();
+                if (message != null) icon.ShowBalloonTip(5000, "ClaudeGuard 环境正常", message, ToolTipIcon.Info);
             }
         }
 

@@ -13,9 +13,8 @@ namespace ClaudeGuard
     internal sealed class TransparentSession
     {
         readonly TransparentConfig cfg;
-        internal const string Ready = "防护已就绪，现在可以启动 Claude Desktop。";
-        internal const string Attached = "已接管 Claude Desktop，防护运行中。";
-        internal const string ExternalDesktop = "等待 Claude Desktop 完全退出后自动重启。";
+        internal const string Ready = "防护已就绪。";
+        internal const string Running = "Claude Desktop 正在运行。";
         CancellationToken cancel;
         IProgress<string> progress;
         void Stage(string text)
@@ -26,10 +25,9 @@ namespace ClaudeGuard
 
 
         Func<bool> takeLaunchRequest, takeCodex;
-        Action<bool,bool> codexAvailable;
+        Action<DesktopHandoff.State> codexAvailable;
         int servicePid;
         FirewallWatch firewallWatch;
-        ClientJobs clientJobs;
         StartupStamp stamp;
         bool quickProxy;
         internal bool QuickLocks { get; private set; }
@@ -267,64 +265,40 @@ $s.ProcessId
                 throw new InvalidDataException("本地环境配置已变化，请重新检查。");
         }
 
-        internal const string CodexWaiting = "检测到手动启动的 Codex。请保存工作并完全退出 Codex，Guard 将通过专用代理自动重新启动。";
-        internal const string ClaudeWaiting = "检测到手动启动的 Claude Desktop。请保存工作并完全退出 Claude，Guard 将通过专用代理自动重新启动。";
         internal const string Paused = "防火墙异常，已暂停受保护的进程。请保持 Guard 运行或重新打开 Guard，防护检查通过后自动恢复。";
-        internal const string BothWaiting = "请保存工作并完全退出手动启动的 Codex 和 Claude Desktop。每个应用退出后，Guard 将分别通过专用代理重新启动。";
 
-        internal static bool IsHandoff(string text)
+        void LaunchDesktop(Process engine, string path, bool codex, bool automatic)
         {
-            return text == CodexWaiting || text == ClaudeWaiting || text == BothWaiting;
+            cancel.ThrowIfCancellationRequested();
+            Monitor(engine);
+            string name = codex ? "Codex" : "Claude Desktop";
+            string reason = automatic ? "handoff" : "explicit";
+            GuardLog.Write(name + " launch requested: " + reason);
+            int port = AppProxy.LaunchPort(cfg, path);
+            CheckListener(port);
+            Monitor(engine);
+            cancel.ThrowIfCancellationRequested();
+            using (var child = codex ? TransparentJob.StartCodex(path, port) : TransparentJob.StartClaude(path, port))
+                GuardLog.Write(name + " launched by Guard: PID=" + child.Id + " loopback port=" + port + " reason=" + reason);
         }
 
-        // One state per GUI. Ignore transient single-instance helpers and require
-        // two quiet polling intervals so a process handoff isn't mistaken for exit.
-        internal sealed class DesktopRequest
-        {
-            long seen = -1, gone = -1;
-            internal bool Pending { get; private set; }
-
-            internal bool Poll(bool request, bool external, bool active, long now)
-            {
-                if (active)
-                {
-                    Pending = false;
-                    seen = gone = -1;
-                    return false;
-                }
-                if (external)
-                {
-                    gone = -1;
-                    if (seen < 0) seen = now;
-                    if (request || now - seen >= 700) Pending = true;
-                    return false;
-                }
-                seen = -1;
-                if (!Pending) return request;
-                if (gone < 0) gone = now;
-                if (now - gone < 700) return false;
-                Pending = false;
-                gone = -1;
-                return true;
-            }
-        }
+        internal const string Waiting = "等待 Claude Desktop 完全退出后重新启动。";
+        internal const string Unknown = "无法确认 Claude Desktop 启动参数。";
+        internal const string Checking = "正在核对 Claude Desktop 启动参数。";
+        internal const string Prompt = "请保存工作并完全退出 ";
+        internal static bool IsPrompt(string text) { return text.StartsWith(Prompt, StringComparison.Ordinal); }
 
         void Supervise(Process engine)
         {
-            ClientJobs jobs = clientJobs;
-            // GUI and auxiliary jobs survive session retries in the tray-owned ClientJobs.
-            // Only an exact role/path/port match returns the same instance and native handles.
-            TransparentJob job = jobs.Acquire(ClientJobs.Role.Desktop, cfg.Desktop, cfg.Port);
-            TransparentJob codex = cfg.ProtectCodex ? jobs.Acquire(ClientJobs.Role.Codex, cfg.ExtraPaths[0], cfg.Port) : null;
-            string[] codexCliPaths = cfg.ExtraPaths.Where(p => TransparentJob.TargetName(p) == "Codex CLI").ToArray();
-            string[] claudeCodePaths = cfg.ExtraPaths.Where(p => TransparentJob.TargetName(p) == "Claude Code").ToArray();
-            TransparentJob codexCli = codexCliPaths.Length == 0 ? null : jobs.Acquire(ClientJobs.Role.CodexCli, codexCliPaths, cfg.Port);
-            TransparentJob claudeCode = claudeCodePaths.Length == 0 ? null : jobs.Acquire(ClientJobs.Role.ClaudeCode, claudeCodePaths, cfg.Port);
-            TransparentJob[] managed = { job, codex, codexCli, claudeCode };
-            bool? previousCodex = null, previousExternal = null;
-            var launch = new DesktopRequest();
-            var desktopLaunch = new DesktopRequest();
-            var uptime = Stopwatch.StartNew();
+            var desktopPaths = new[] { cfg.Desktop };
+            var codexPaths = cfg.ProtectCodex
+                ? cfg.ExtraPaths.Where(p => TransparentJob.TargetName(p) == "Codex").ToArray()
+                : new string[0];
+            var desktop = new DesktopHandoff(desktopPaths, cfg.Port, false);
+            var codex = new DesktopHandoff(codexPaths, cfg.Port, true);
+            Action launchCodex = () => LaunchDesktop(engine, cfg.ExtraPaths[0], true, codex.Pending);
+            Action launchClaude = () => LaunchDesktop(engine, cfg.Desktop, false, desktop.Pending);
+            DesktopHandoff.State? previousCodex = null;
             var timer = Stopwatch.StartNew();
             Task check = null;
             string previousStatus = null;
@@ -340,68 +314,28 @@ $s.ProcessId
                 }
                 if (check == null && timer.Elapsed.TotalSeconds >= 30)
                     check = Task.Run((Action)Recheck);
-                for (int i = 0; i < cfg.ExtraPaths.Length; i++)
+                bool promptCodex = false, promptClaude = false;
+                if (cfg.ProtectCodex)
                 {
-                    string name = TransparentJob.TargetName(cfg.ExtraPaths[i]);
-                    // GUI programs are managed only through StartWithProxy; manually started GUI
-                    // instances are never captured into a kill-on-close job or reported attached.
-                    if (name == "Claude Code" && claudeCode != null) claudeCode.Capture(cfg.ExtraPaths[i], managed);
-                    else if (name == "Codex CLI" && codexCli != null) codexCli.Capture(cfg.ExtraPaths[i], managed);
-                }
-                bool notifyCodex = false, detecting = false;
-                if (codex != null)
-                {
-                    string gui = cfg.ExtraPaths[0];
-                    bool outside = cfg.ExtraPaths.Any(p => TransparentJob.TargetName(p) == "Codex" && codex.ObserveExternal(p));
-                    detecting = outside && !codex.Active;
                     bool request = takeCodex != null && takeCodex();
-                    bool waiting = launch.Pending;
-                    if (launch.Poll(request, outside, codex.Active, uptime.ElapsedMilliseconds))
-                    {
-                        cancel.ThrowIfCancellationRequested();
-                        Monitor(engine);
-                        int port = AppProxy.LaunchPort(cfg, gui);
-                        CheckListener(port);
-                        Monitor(engine);
-                        cancel.ThrowIfCancellationRequested();
-                        using (var child = codex.StartCodex(gui, port))
-                            GuardLog.Write("Codex launched by Guard: PID=" + child.Id + " loopback port=" + port);
-                        previousCodex = null;
-                    }
-                    notifyCodex = !waiting && launch.Pending;
-                    if (request || waiting != launch.Pending) previousCodex = null;
-                    bool canStart = !codex.Active && !launch.Pending;
-                    if (codexAvailable != null && (previousCodex != canStart || previousExternal != launch.Pending))
-                        codexAvailable(canStart, launch.Pending);
-                    previousExternal = launch.Pending;
-                    previousCodex = canStart;
+                    var current = codex.Poll(request, launchCodex, () => promptCodex = true);
+                    if (previousCodex != current) GuardLog.Write("Codex desktop state: " + current);
+                    if (codexAvailable != null && (request || previousCodex != current))
+                        codexAvailable(current);
+                    previousCodex = current;
                 }
-                bool externalDesktop = job.ObserveExternal(cfg.Desktop);
-                bool wasPending = desktopLaunch.Pending;
-                if (desktopLaunch.Poll(takeLaunchRequest != null && takeLaunchRequest(), externalDesktop, job.Active, uptime.ElapsedMilliseconds))
-                {
-                    cancel.ThrowIfCancellationRequested();
-                    Monitor(engine);
-                    int port = AppProxy.LaunchPort(cfg, cfg.Desktop);
-                    CheckListener(port);
-                    Monitor(engine);
-                    cancel.ThrowIfCancellationRequested();
-                    using (var child = job.StartClaude(cfg.Desktop, port))
-                        GuardLog.Write("Claude Desktop launched by Guard: PID=" + child.Id + " loopback port=" + port);
-                    previousStatus = null;
-                }
-                // External desktop processes are observed only. Only a root started by this
-                // job through StartWithProxy may report Attached.
-                bool notifyClaude = !wasPending && desktopLaunch.Pending;
-                if (notifyCodex || notifyClaude)
-                    Stage(notifyCodex && notifyClaude ? BothWaiting : notifyCodex ? CodexWaiting : ClaudeWaiting);
-                string status = desktopLaunch.Pending ? ExternalDesktop : job.Active ? Attached : Ready;
-                if (status != Ready || ((!detecting || launch.Pending) && !externalDesktop))
-                {
-                    if (previousStatus == null) GuardLog.Write("Startup: initial process capture completed.");
-                    if (previousStatus != status) Stage(status);
-                    previousStatus = status;
-                }
+                bool requested = takeLaunchRequest != null && takeLaunchRequest();
+                var state = desktop.Poll(requested, launchClaude, () => promptClaude = true);
+                if (promptCodex || promptClaude)
+                    Stage(Prompt + (promptCodex && promptClaude ? "Codex 和 Claude Desktop" :
+                        promptCodex ? "Codex" : "Claude Desktop") + "。Guard 会在应用退出后通过专用代理重新启动。");
+                string status = state == DesktopHandoff.State.Idle ? Ready :
+                    state == DesktopHandoff.State.Running ? Running :
+                    state == DesktopHandoff.State.Waiting ? Waiting :
+                    state == DesktopHandoff.State.Unknown ? Unknown : Checking;
+                if (previousStatus != status) GuardLog.Write("Claude desktop state: " + state);
+                if (requested || previousStatus != status) Stage(status);
+                previousStatus = status;
                 cancel.WaitHandle.WaitOne(350);
             }
         }
@@ -471,7 +405,7 @@ $s.ProcessId
         }
 
         internal static void Run(TransparentConfig cfg, bool checkOnly, CancellationToken token = default(CancellationToken), IProgress<string> progress = null, Func<bool> takeLaunchRequest = null,
-            Func<bool> takeCodex = null, Action<bool,bool> codexAvailable = null, TransparentSession prepared = null, ClientJobs jobs = null)
+            Func<bool> takeCodex = null, Action<DesktopHandoff.State> codexAvailable = null, TransparentSession prepared = null)
         {
             if (cfg.ExpectedExitIP == null) throw new InvalidDataException("请先确认出口地址。");
             if (TransparentDesktop.Admin()) throw new InvalidDataException("请使用普通用户运行。");
@@ -485,9 +419,6 @@ $s.ProcessId
             session.takeLaunchRequest = takeLaunchRequest;
             session.takeCodex = takeCodex;
             session.codexAvailable = codexAvailable;
-            bool ownsJobs = jobs == null;
-            if (ownsJobs) jobs = new ClientJobs();
-            session.clientJobs = jobs;
             try
             {
                 if (prepared == null)
@@ -524,7 +455,6 @@ $s.ProcessId
                 throw new InvalidDataException("会话检查未完成：" + error.GetType().Name +
                     (native == null ? "" : " (" + native.NativeErrorCode + ")"));
             }
-            finally { if (ownsJobs) jobs.Dispose(); }
         }
     }
 }
