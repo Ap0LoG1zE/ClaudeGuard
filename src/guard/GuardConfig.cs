@@ -95,7 +95,7 @@ namespace ClaudeGuard
                     DirectoryInfo parent = Directory.GetParent(baseDir);
                     if (parent != null &&
                         string.Equals(Path.GetFileName(baseDir), "bin", StringComparison.OrdinalIgnoreCase) &&
-                        File.Exists(Path.Combine(parent.FullName, "config.example.json")) &&
+                        File.Exists(Path.Combine(parent.FullName, "scripts", "legacy.config.example.json")) &&
                         Directory.Exists(Path.Combine(parent.FullName, "scripts")))
                     {
                         string p = Path.Combine(parent.FullName, "runtime");

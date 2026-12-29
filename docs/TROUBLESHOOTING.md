@@ -43,7 +43,7 @@
 - **退出 Guard 后 Claude 仍不能直连**：常驻 `ClaudeGuard-Lock-*` 是故意保留的。要解除运行 `ClaudeGuard.exe --unlock-direct-lock --config runtime\config.json`。
 - **首次运行时 UAC 没弹出/被取消**：重新点击 `ClaudeGuard.exe --start-stack` 或快捷方式，确认 UAC 对话框。
 - **没有用 Clash Verge**：`--start-stack` 不适用；管理员运行 `ClaudeGuard.exe --tray --config <config.json>`。
-- **清理器不工作 / 收件箱不处理**：检查 `pythonExe`、`sanitizerScript`、`requirements.txt` 是否齐全。未配置时 Guard 守护照常运行，日志会写 `inbox cleanup disabled`。
+- **清理器不工作 / 收件箱不处理**：检查 `pythonExe`、`sanitizerScript` 和清理器依赖是否齐全。源码环境的依赖清单见 [src/requirements.txt](../src/requirements.txt)。未配置时 Guard 守护照常运行，日志会写 `inbox cleanup disabled`。
 - **时区又被改回**：Windows 的“自动设置时区”还在启用。关掉 `tzautoupdate` 后重新设一次。
 - **浏览器语言又变回旧值**：账号同步覆盖了 `intl.selected_languages`。用 Edge 的 `DefinePreferredLanguages` 策略，并以页面实际值为准。
 - **指纹分数与网页不同**：`fingerprint` 是静态近似（字体注册表、Edge 配置），不是 Canvas/WebRTC 实测，也不参与阻断。

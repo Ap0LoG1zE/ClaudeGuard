@@ -57,7 +57,7 @@ Source: "{tmp}\config.json"; DestDir: "{app}\runtime"; Flags: external onlyifdoe
 Source: "{#Stage}\Cleaner\*"; DestDir: "{app}\Cleaner"; Flags: ignoreversion recursesubdirs
 Source: "..\README.md"; DestDir: "{app}"
 Source: "..\LICENSE"; DestDir: "{app}"
-Source: "..\THIRD_PARTY*"; DestDir: "{app}"
+Source: "..\docs\third-party\THIRD_PARTY_NOTICES-*.txt"; DestDir: "{app}\docs\third-party"
 Source: "..\docs\WINDOWS_TRANSPARENT.md"; DestDir: "{app}\docs"
 Source: "..\skills\claude-local-env\*"; DestDir: "{app}\skills\claude-local-env"; Flags: recursesubdirs
 Source: "{tmp}\Claude.ico"; DestDir: "{app}\Icons"; Flags: external skipifsourcedoesntexist ignoreversion

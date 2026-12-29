@@ -8,7 +8,7 @@
 
 ```bash
 python3 -m venv /tmp/cg-tests
-/tmp/cg-tests/bin/pip install -r requirements.txt
+/tmp/cg-tests/bin/pip install -r src/requirements.txt
 /tmp/cg-tests/bin/python tests/test_sanitizer.py
 (cd ubuntu && python3 -m unittest -v)
 ```

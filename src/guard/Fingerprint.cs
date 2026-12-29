@@ -50,7 +50,7 @@ namespace ClaudeGuard
 
     // Static re-implementation of LinXiaoTao/FuckClaude's CN-region weight table.
     // Scoring weights, language/timezone rules and font lists are from that MIT-FC
-    // licensed project (see THIRD_PARTY_NOTICES.md). It does not run a browser.
+    // licensed project (see THIRD_PARTY_NOTICES-FuckClaude.txt). It does not run a browser.
     public static class FingerprintChecker
     {
         public const string WebRtcUnverified = "unverified";

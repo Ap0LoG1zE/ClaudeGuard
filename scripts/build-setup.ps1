@@ -44,7 +44,7 @@ Copy-Item src/sanitize_uploads.py "$stage\Cleaner"
 Copy-Item src/claudeguard_sanitize "$stage\Cleaner" -Recurse -Exclude '*.pyc','__pycache__'
 & "$stage\Cleaner\python.exe" -B "$stage\Cleaner\sanitize_uploads.py" --help | Out-Null
 if($LASTEXITCODE){throw 'Cleaner smoke test failed'}
-foreach($item in 'assets','scripts','src','tests','docs','config.example.json'){
+foreach($item in 'assets','scripts','src','tests','docs'){
     Copy-Item $item $stage -Recurse -Exclude '*.pyc','__pycache__'
 }
 & pwsh -NoProfile -File "$stage\scripts\build.ps1"

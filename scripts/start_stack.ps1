@@ -27,8 +27,8 @@ $statusPath = Join-Path $runtime 'status.json'
 $cfgPath = Join-Path $runtime 'config.json'
 $guardExe = Join-Path $root 'bin\ClaudeGuard.exe'
 if (-not (Test-Path -LiteralPath $cfgPath)) {
-    $example = Join-Path $root 'config.example.json'
-    if (-not (Test-Path -LiteralPath $example)) { throw '缺少 config.example.json' }
+    $example = Join-Path $PSScriptRoot 'legacy.config.example.json'
+    if (-not (Test-Path -LiteralPath $example)) { throw '缺少 scripts\legacy.config.example.json' }
     Copy-Item -LiteralPath $example -Destination $cfgPath
 }
 

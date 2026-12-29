@@ -113,4 +113,4 @@ powershell -NoProfile -File tests/test_startup_alignment.ps1
 
 ## 许可
 
-项目采用 [MIT](LICENSE)。[ProxiFyre](https://github.com/wiresock/proxifyre)、[Mihomo](https://github.com/MetaCubeX/mihomo)、Python 和清理依赖遵循各自许可。环境检查和清理规则来源见 [FuckClaude 致谢](THIRD_PARTY_NOTICES-FuckClaude.txt) 与 [Claude-Cage 致谢](THIRD_PARTY_NOTICES-ClaudeCage.txt)。本项目与 Anthropic、OpenAI 无关联。
+项目采用 [MIT](LICENSE)。[ProxiFyre](https://github.com/wiresock/proxifyre)、[Mihomo](https://github.com/MetaCubeX/mihomo)、Python 和清理依赖遵循各自许可。环境检查和清理规则来源见 [FuckClaude 致谢](docs/third-party/THIRD_PARTY_NOTICES-FuckClaude.txt) 与 [Claude-Cage 致谢](docs/third-party/THIRD_PARTY_NOTICES-ClaudeCage.txt)。本项目与 Anthropic、OpenAI 无关联。
