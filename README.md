@@ -1,16 +1,16 @@
-# ClaudeGuard 0.3.7
+# ClaudeGuard 0.3.8
 
 Windows 托盘工具，为 Claude Desktop 提供专用代理、按程序生效的常驻出站封锁和启动前环境检查。也支持 Codex、Claude Code 和上传文件元数据清理。
 
-**[下载 Windows x64 安装包](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.7/ClaudeGuard-0.3.7-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.3.7) · [环境配置 Skill](skills/claude-local-env/SKILL.md) · [Ubuntu 版](ubuntu/README.md)
+**[下载 Windows x64 安装包](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.8/ClaudeGuard-0.3.8-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.3.8) · [环境配置 Skill](skills/claude-local-env/SKILL.md) · [Ubuntu 版](ubuntu/README.md)
 
-[部署流程图](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.7/deployment.png) · [故障排查](docs/TROUBLESHOOTING.md) · [启动与退出说明](docs/WINDOWS_TRANSPARENT.md#从启动到退出)
+[部署流程图](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.8/deployment.png) · [故障排查](docs/TROUBLESHOOTING.md) · [启动与退出说明](docs/WINDOWS_TRANSPARENT.md#从启动到退出)
 
 ## 安装
 
 需要 Windows 10/11 x64、.NET Framework 4.7.2 或更高版本，以及当前用户安装的正式版 Claude Desktop x64。请先保存工作，退出旧版 Guard、Claude 和 Codex。首次启用防护可能中断已运行的会话。
 
-1. 运行 `ClaudeGuard-0.3.7-win-x64-Setup.exe`，勾选创建专用桌面快捷方式。安装包和 Guard 均未签名。
+1. 运行 `ClaudeGuard-0.3.8-win-x64-Setup.exe`，勾选创建专用桌面快捷方式。安装包和 Guard 均未签名。
 2. 选择当前用户可写且其他普通用户不能修改的本地目录。本次发布的离线包内含校验过的 Mihomo 和 ProxiFyre 安装程序。在线版从上游下载并校验这些组件。系统运行库仍可能需要联网。确认系统提示后，按需安装专用服务和驱动。若系统要求重启，请重启后再继续。
 3. 打开安装目录的 `runtime`，按下节配置两个 JSON 文件。安装结束不会自动打开 Guard、Claude 或 Codex。
 4. 用普通用户双击 **ClaudeGuard.exe**。等待 Windows 通知防护就绪，再右键托盘图标启动 Claude Desktop 或 Codex。
@@ -33,7 +33,7 @@ Windows 托盘工具，为 Claude Desktop 提供专用代理、按程序生效�
 
 | 字段 | 填写内容 |
 | --- | --- |
-| `interface` | 已连接的物理网卡名称，可用 PowerShell 的 `Get-NetAdapter -Physical` 查看 |
+| `interface` | 单个物理网卡或 PPP 名称，也可填有序列表，如 `["Dr.COM", "WLAN", "以太网"]` |
 | `node` | 支持 UDP 的 SS 或 VLESS TCP+TLS 节点，服务器填公网 IPv4。仅在本地填写凭据 |
 | `expectedExitIP` | 该节点实际使用的固定公网 IPv4 出口，可能与服务器 IP 不同 |
 | `port` | 本机独占的 TCP 和 UDP 端口，默认 19981 |
@@ -45,7 +45,7 @@ Windows 托盘工具，为 Claude Desktop 提供专用代理、按程序生效�
 
 核对 `allowedCountries`、`allowedRegions` 和 `expectedTimeZoneId`。模板使用美国俄勒冈州和 Windows 的 `Pacific Standard Time`，请按实际出口修改。Guard 会检查时钟、时区、Edge 语言、区域和 WebRTC 等项目。
 
-**需要开 Clash Verge 吗？** 不需要。Guard 只核对自己启动的 Mihomo 进程、TCP/UDP 监听端口、所选物理网卡和代理出口。不会检查 Clash 的监听端口、TUN 开关或 Windows 系统代理，旧配置的对应字段也不会阻止启动。专用核心只监听 127.0.0.1，关闭 IPv6 并拒绝 IPv6 目标地址。网卡存在 IPv6 地址不影响启动。此设置不控制远端服务器对域名的解析。两套核心需使用不同端口，系统路由或 DNS 冲突仍可能导致出口验证失败。
+**需要开 Clash Verge 吗？** 不需要。Guard 只核对自己启动的 Mihomo 进程、TCP/UDP 监听端口、所选网卡和代理出口。不会检查 Clash 的监听端口、TUN 开关或 Windows 系统代理，旧配置的对应字段也不会阻止启动。专用核心只监听 127.0.0.1，关闭 IPv6 并拒绝 IPv6 目标地址。网卡存在 IPv6 地址不影响启动。此设置不控制远端服务器对域名的解析。两套核心需使用不同端口，系统路由或 DNS 冲突仍可能导致出口验证失败。
 
 需要调整系统和浏览器时，参照 [Windows 时区、校时、Edge 语言和 WebRTC 设置与回滚](skills/claude-local-env/references/environment.md)。安装包不会自动修改这些设置。
 
@@ -55,7 +55,9 @@ Guard 沿用原有静态检查。中文字体和 Emoji 无需清零，只有这�
 
 首次启动、更换节点或修改预期出口 IP 后，Guard 联网核实出口、地区和服务器时间。验证通过后，`runtime\verified-exit.json` 保存节点摘要和地区。记录缺失或损坏时需要重新验证。应用升级、修复防火墙、调整本地端口均不会单独触发出口查询。手动执行 `check` 仍会联网。
 
-日常启动和后台检查只核对本机环境、应用版本、网卡、服务、防火墙、专用核心、端口归属和本机 SOCKS5 握手。已缓存的地区仍须符合当前允许列表。**节点在配置不变的情况下更换公网出口，或远端节点离线，本地检查无法识别。**
+**按顺序尝试网卡**　只填写自己信任的接口。多网卡启动时按列表顺序跳过断开的接口，每次仅绑定一个。通过专用代理向 www.microsoft.com 发 HTTPS HEAD 请求，失败再试 www.cloudflare.com，每次最多 4 秒。两站都无法建立 HTTPS 连接就停止本次核心，尝试下一项。全部失败会重试，不使用列表之外的接口。出口不符、防火墙或环境检查失败仍会停止防护启动。运行中网卡断开后重新按表检查，不定时访问探测站点。网卡在线但上游中断时，重开 Guard 可重新选路。
+
+单网卡日常启动和后台检查只核对本机环境、应用版本、网卡、服务、防火墙、专用核心、端口归属和本机 SOCKS5 握手。已缓存的地区仍须符合当前允许列表。**节点在配置不变的情况下更换公网出口，或远端节点离线，本地检查无法识别。**
 
 Guard 版本或目标应用变化、摘要缺失或损坏、初始化未完成以及防护需要修复时，会执行完整核验。关闭 Guard 后删除该摘要可强制下次完整检查。手动审计不使用摘要。
 

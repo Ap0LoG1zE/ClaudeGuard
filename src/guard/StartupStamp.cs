@@ -31,7 +31,7 @@ namespace ClaudeGuard
             Targets = Hash(typeof(StartupStamp).Module.ModuleVersionId + "\n" +
                 String.Join("\n", targets.Select(Identity)));
             Proxy = Hash(Targets + "\n" + Identity(cfg.Core) + "\n" + cfg.ExpectedExitIP + "\n" +
-                cfg.MihomoJson + "\n" + environment);
+                cfg.MihomoJson + "\n" + (cfg.Interfaces.Length > 1 ? String.Join(",", cfg.Interfaces) + "\n" : "") + environment);
         }
 
         internal static StartupStamp Current(TransparentConfig cfg)

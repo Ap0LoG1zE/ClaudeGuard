@@ -1,4 +1,4 @@
-# ClaudeGuard 0.3.7 Windows 透明代理测试说明
+# ClaudeGuard 0.3.8 Windows 透明代理测试说明
 
 **安装包用户** 请先看 [README](../README.md)。安装包使用便携配置，文中手动部署的 `bin\ClaudeGuard.exe` 对应安装目录下的 `ClaudeGuard.exe`，代理设置位于 `runtime\settings.json`。只检查独立核心，不要求外部代理、TUN 或系统代理。安装程序已创建模板并按需调用官方服务安装包，无需重复手动安装。仅在安装程序新建专用服务或用户已确认恢复中断安装、服务已停止且策略不存在时，Guard 才会在首次授权后创建初始策略。已有配置冲突时请先核对归属。
 
@@ -106,7 +106,7 @@ notepad.exe $cfg
 |---|---|
 | desktop | Claude Desktop 主程序 `Claude.exe` 的完整 Windows 路径。仅支持可直接运行的 Desktop，不填快捷方式、CLI 或商店应用标识；不能位于 `bin` 目录。 |
 | core | 独立保存的 `mihomo.exe` 完整 Windows 路径。 |
-| interface | 状态为 Up 的物理网卡 Name，逐字照填；不能带首尾空白、逗号或使用 `.`、`..`。 |
+| interface | 物理网卡或 PPP 名称，支持按顺序尝试的列表，如 `["Dr.COM","WLAN"]`，多项时启动会经专用代理测试 HTTPS；不能带首尾空白、逗号或使用 `.`、`..`。 |
 | port | 本机 TCP 和 UDP 独占端口，范围 1024–65535，默认 19981；不能与 A 或其他服务重叠。 |
 | expectedExitIP | B 经代理访问出口检测端点时已知的固定公网单播 IPv4（手动核实填写）。 |
 | node | 仅一个支持 UDP 的节点。`server` 必须是公网 IPv4；支持 SS（`aes-128-gcm` / `aes-256-gcm` / `2022-blake3-aes-256-gcm`）或 VLESS TCP+TLS（可选 Reality）。不要填写订阅链接。 |
@@ -256,6 +256,6 @@ Get-Service ProxiFyreService
 - 逐路径出站封锁只覆盖当前 `desktop` 所在安装目录（含子目录）下的 `.exe`，用于防止这些程序直连回退；不覆盖其他安装路径、其他本机代理、浏览器/普通应用、外部服务、系统代理或 MSIX 代发。更新后需确认自动同步已完成。若无法自动迁移，请手动核对封锁并重新 `prepare`、加载服务规则。
 - 参阅 ProxiFyre 子进程跟踪限制：ETW 丢事件、短命父进程、服务停机和外部服务代发可能导致直连或进入 A；轮询本身有时间窗口。Windows DNS Client 代发的请求、端口 53、回环和 IPv6 分片等不在保证范围内；未开启全局 DNS 重定向。
 - B 在本机回环端口提供无认证 SOCKS，其他本机程序也可能访问；仅适用于可信单用户测试环境。IP 检查只验证 B 的一次请求；代理不可用时预检/探测应失败封闭，需用正常与不可用对照确认没有直连回退，不能仅凭 `check` 通过或出口 IP 相同判定所有连接都经过 B。
-- A 的 TUN、Fake-IP 或系统代理可能与驱动拦截、域名解析和物理网卡选择冲突；不要仅凭出口 IP 判定所有连接都经过 B。
+- A 的 TUN、Fake-IP 或系统代理可能与驱动拦截、域名解析和网卡选择冲突；不要仅凭出口 IP 判定所有连接都经过 B。
 - MSIX 激活、系统代理代发和已有后台实例需要单独测试。仅支持可直接启动的 Desktop 安装；不覆盖独立安装的 Claude Code、沙箱、第二个 TUN 或全局 Node 规则。
 - 测试进程的 TCP/UDP 回显、显式 SOCKS 出口和应用真实流量是不同的验证项目。单独通过其中一项不能证明其余项目有效。

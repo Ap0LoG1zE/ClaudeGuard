@@ -175,6 +175,20 @@ try {
         $c['node']['name'] = 'HK-SS'
         Test-Valid (To-Json $c)
     }
+    Run 'ordered adapters' {
+        $c = Base-Config
+        $c.interface = @('Dr.COM','WLAN','Ethernet 2')
+        Test-Valid (To-Json $c)
+    }
+    Run 'invalid adapter lists' {
+        $c = Base-Config
+        $c.interface = @()
+        Test-Invalid (To-Json $c)
+        $c.interface = @('WLAN','wlan')
+        Test-Invalid (To-Json $c)
+        $c.interface = @('WLAN', ' ')
+        Test-Invalid (To-Json $c)
+    }
     Run 'valid vless tls' { Test-Valid (To-Json (With-Node (Vless-Node))) }
     Run 'valid vless reality port 65535' {
         $c = With-Node (Vless-Node)

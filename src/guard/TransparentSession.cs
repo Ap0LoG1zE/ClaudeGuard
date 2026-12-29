@@ -30,6 +30,8 @@ namespace ClaudeGuard
         FirewallWatch firewallWatch;
         StartupStamp stamp;
         bool quickProxy;
+        string activeInterface;
+        string[] available;
         internal bool QuickLocks { get; private set; }
 
         // A normal user can query SCM even when the LocalSystem process denies SYNCHRONIZE.
@@ -97,12 +99,12 @@ namespace ClaudeGuard
                 if (nic != null && p.ExitCode == 21) throw new InvalidDataException("无法验证 Codex 桌面程序。");
                 if (nic != null && p.ExitCode == 22) throw new InvalidDataException("找不到有效签名的 Claude Code。");
                 if (nic != null && p.ExitCode == 23) throw new InvalidDataException("附加程序已变化，正在重新检查。");
-                if (nic != null && p.ExitCode == 2) throw new InvalidDataException("指定的物理网卡未连接。");
+                if (nic != null && p.ExitCode == 2) throw new InvalidDataException("指定的配置网卡未连接。");
                 if (nic != null && p.ExitCode == 5) throw new InvalidDataException("防火墙配置未启用或未使用本地规则，无法保证断网保护。");
                 if (nic != null && p.ExitCode == 6) throw new InvalidDataException("存在旧版临时阻断规则，请先停止旧版守护。");
                 if (nic != null && p.ExitCode == 4) throw new InvalidDataException("请先启动专用 ProxiFyre 服务。");
                 if (p.ExitCode != 0 || !output.Wait(1000))
-                    throw new InvalidDataException(nic == null ? "出口请求失败。" : "请检查物理网卡、旧版防火墙规则和 ProxiFyre 服务。");
+                    throw new InvalidDataException(nic == null ? "出口请求失败。" : "请检查配置网卡、旧版防火墙规则和 ProxiFyre 服务。");
                 return output.Result.Trim();
             }
         }
@@ -149,7 +151,11 @@ namespace ClaudeGuard
             string script = DesktopUpdate.CheckRegistration(cfg.Desktop) + (discover ? "" : CodexPackage.Check(cfg)) + @"
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
-if (@(Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.Name -eq $env:CG_INTERFACE }).Count -ne 1) {exit 2}
+$up = @(Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | ForEach-Object Name)
+$up += @([Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object { $_.OperationalStatus -eq 'Up' -and $_.NetworkInterfaceType -eq 'Ppp' } | ForEach-Object Name)
+$mask = foreach ($name in $env:CG_INTERFACE.Split(',')) { if ($up -contains $name) {'1'} else {'0'} }
+if ($mask -notcontains '1') {exit 2}
+$mask -join ''
 $s=Get-CimInstance Win32_Service -Filter ""Name='ProxiFyreService'""
 if ($s.State -ne 'Running' -or !$s.ProcessId) {exit 4}
 $s.ProcessId
@@ -157,7 +163,7 @@ $s.ProcessId
 " + (skipFullAudit ? "" : TransparentPolicy.Query);
             Func<string> read = () => Execute(@"WindowsPowerShell\v1.0\powershell.exe",
                 "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script)),
-                skipFullAudit ? 25000 : 30000, cfg.InterfaceName);
+                skipFullAudit ? 25000 : 30000, String.Join(",", cfg.Interfaces));
             string id;
             if (discover)
             {
@@ -169,7 +175,10 @@ $s.ProcessId
             }
             else id = read();
             var lines = id.Split(new[] {'\r', '\n'}, StringSplitOptions.RemoveEmptyEntries);
-            if (lines.Length < 2) throw new InvalidDataException("无法核对服务和防火墙状态。");
+            if (lines.Length < 3 || lines[0].Length != cfg.Interfaces.Length || lines[0].Any(c => c != '0' && c != '1'))
+                throw new InvalidDataException("无法核对网卡列表。");
+            available = cfg.Interfaces.Where((name, i) => lines[0][i] == '1').ToArray();
+            lines = lines.Skip(1).ToArray();
             stamp = StartupStamp.Current(cfg);
             if (!skipFullAudit) TransparentPolicy.VerifyAll(cfg, lines.Skip(2).Select(line => Encoding.Unicode.GetString(Convert.FromBase64String(line))).ToArray());
             servicePid = Int32.Parse(lines[0]);
@@ -197,7 +206,7 @@ $s.ProcessId
             if (!ServiceRunning() || File.GetLastWriteTimeUtc(policy) != modified)
                 throw new InvalidDataException("服务或规则已变化。");
             if (!NetworkInterface.GetAllNetworkInterfaces().Any(n => n.OperationalStatus == OperationalStatus.Up &&
-                n.Name.Equals(cfg.InterfaceName, StringComparison.OrdinalIgnoreCase)))
+                n.Name.Equals(activeInterface, StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException("指定网卡已断开。");
             if (engine.HasExited || !TransparentPorts.Owned(engine.Id, cfg.Port))
                 throw new InvalidDataException("Mihomo B 或监听端口失效。");
@@ -252,16 +261,17 @@ $s.ProcessId
             // A fresh snapshot must not replace the session's pinned service identity or policy.
             var current = new TransparentSession(cfg);
             current.Inspect(false, true);
+            if (!current.available.Contains(activeInterface)) throw new InvalidDataException("当前网卡已断开。");
             if (current.stamp.Targets != stamp.Targets)
                 throw new InvalidDataException("应用版本或文件已更改，正在重新核验防火墙。");
             if (current.servicePid != servicePid || current.modified != modified || current.policy != policy)
                 throw new InvalidDataException("服务或策略已变化。");
             CheckListener(cfg.Port);
-            TransparentEnvironment.CheckLocal(cfg.InterfaceName);
+            TransparentEnvironment.CheckLocal(activeInterface);
             if (progress != null)
             {
                 var latest = TransparentTray.LoadSettings();
-                if (latest.NodeKey != cfg.NodeKey || latest.MihomoJson != cfg.MihomoJson)
+                if (!latest.Interfaces.SequenceEqual(cfg.Interfaces) || latest.NodeKey != cfg.NodeKey || latest.MihomoJson != cfg.MihomoJson)
                     throw new InvalidDataException("节点或代理配置已更改，正在重新检查。");
             }
             if (current.stamp.Proxy != stamp.Proxy)
@@ -363,13 +373,47 @@ $s.ProcessId
 
         void StartCore(bool checkOnly)
         {
+            TryInOrder(available, name =>
+            {
+                activeInterface = name;
+                Stage("正在检查网卡 " + name + "…");
+                if (TryCore(checkOnly)) return true;
+                GuardLog.Write("Proxy connectivity failed on " + name);
+                return false;
+            });
+        }
+
+        internal static void TryInOrder(string[] names, Func<string, bool> attempt)
+        {
+            foreach (var name in names)
+                if (attempt(name)) return;
+            throw new InvalidDataException("配置的网卡均无法通过专用代理联网。");
+        }
+
+        bool ProxyReachable()
+        {
+            foreach (var url in new[] { "https://www.microsoft.com/", "https://www.cloudflare.com/" })
+            {
+                cancel.ThrowIfCancellationRequested();
+                try
+                {
+                    Execute("curl.exe", "-q --silent --head --output NUL --max-time 4 --noproxy \"\" --proxy socks5h://127.0.0.1:" + cfg.Port + " " + url, 5500, null);
+                    return true;
+                }
+                catch (InvalidDataException) { }
+            }
+            return false;
+        }
+
+        bool TryCore(bool checkOnly)
+        {
             if (firewallWatch != null) firewallWatch.EnsureHealthy();
             var dir = Path.Combine(TransparentDesktop.Root, Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             string file = Path.Combine(dir, "config.yaml");
             try
             {
-                File.WriteAllText(file, cfg.MihomoJson, TransparentDesktop.Utf8);
+                File.WriteAllText(file, cfg.ForInterface(activeInterface), TransparentDesktop.Utf8);
                 string args = "-d \"" + dir + "\" -f \"" + file + "\"";
                 if (!quickProxy)
                 {
@@ -390,7 +434,14 @@ $s.ProcessId
                     File.Delete(file);
                     CheckListener(cfg.Port);
                     Stage("正在核对本地防护、时区和浏览器环境…");
-                    TransparentEnvironment.CheckLocal(cfg.InterfaceName);
+                    TransparentEnvironment.CheckLocal(activeInterface);
+                    if (cfg.Interfaces.Length > 1)
+                    {
+                        Stage("正在通过 " + activeInterface + " 测试专用代理…");
+                        if (!ProxyReachable()) return false;
+                        Monitor(engine);
+                    }
+                    GuardLog.Write("Selected interface: " + activeInterface);
                     string[] region = null;
                     if (checkOnly || !ExitVerification.Matches(ExitVerification.Location, cfg.NodeKey, GuardConfig.Load(GuardPaths.DefaultConfig)))
                     {
@@ -410,6 +461,7 @@ $s.ProcessId
                         ClientPause.Restore(cfg);
                         Supervise(engine);
                     }
+                    return true;
                 }
             }
             finally
@@ -444,7 +496,7 @@ $s.ProcessId
             {
                 if (prepared == null)
                 {
-                    session.Stage("检查物理网卡、防火墙和 ProxiFyre 服务…");
+                    session.Stage("检查配置网卡、防火墙和 ProxiFyre 服务…");
                     session.Inspect();
                 }
                 using (var watch = new FirewallWatch(cfg))

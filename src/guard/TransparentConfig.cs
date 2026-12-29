@@ -47,7 +47,15 @@ namespace ClaudeGuard
 
         internal string Desktop { get; private set; }
         internal string Core { get; private set; }
-        internal string InterfaceName { get; private set; }
+        internal string[] Interfaces { get; private set; }
+
+        internal string ForInterface(string name)
+        {
+            if (Array.IndexOf(Interfaces, name) < 0) throw new InvalidDataException("网卡未配置。");
+            var config = (Dictionary<string, object>)StrictJson.Parse(MihomoJson);
+            config["interface-name"] = name;
+            return new JavaScriptSerializer().Serialize(config);
+        }
         internal string ExpectedExitIP { get; private set; }
         internal string NodeKey { get; private set; }
         internal string MihomoJson { get; private set; }
@@ -128,7 +136,11 @@ namespace ClaudeGuard
             string expectedExitIP = CheckExpectedExitIP(root["expectedExitIP"]);
             if (expectedExitIP.Contains(":")) Fail("专用代理已禁用 IPv6，请填写公网 IPv4 出口。");
             int port = CheckPort(root["port"]);
-            string interfaceName = CheckInterface(root["interface"]);
+            var values = root["interface"] as object[] ?? new[] { root["interface"] };
+            if (values.Length == 0) Fail("interface 至少需要一个网卡名称");
+            var names = Array.ConvertAll(values, CheckInterface);
+            if (new HashSet<string>(names, StringComparer.OrdinalIgnoreCase).Count != names.Length)
+                Fail("interface 网卡名称不能重复");
             Dictionary<string, object> proxy = BuildProxy(root["node"]);
 
             if (port < 1024) Fail("settings.json 字段 port 必须在 1024 到 65535 之间");
@@ -150,7 +162,7 @@ namespace ClaudeGuard
             config["bind-address"] = "127.0.0.1";
             config["mode"] = "rule";
             config["log-level"] = "silent";
-            config["interface-name"] = interfaceName;
+            config["interface-name"] = names[0];
             config["tun"] = tun;
             config["dns"] = dns;
             config["proxies"] = proxies;
@@ -164,7 +176,7 @@ namespace ClaudeGuard
             result.ProtectClaudeCode = code;
             result.Desktop = desktop;
             result.Core = core;
-            result.InterfaceName = interfaceName;
+            result.Interfaces = names;
             result.ExpectedExitIP = expectedExitIP;
             result.Port = port;
             result.NodeKey = StartupStamp.Hash(new JavaScriptSerializer().Serialize(proxy) + "\n" + expectedExitIP);

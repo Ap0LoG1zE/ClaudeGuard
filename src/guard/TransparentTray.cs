@@ -132,7 +132,7 @@ namespace ClaudeGuard
                         TransparentConfig cfg = TransparentConfig.Parse(source);
                         if (TransparentDesktop.Admin()) throw new InvalidDataException("请以普通用户身份运行 ClaudeGuard。");
                         PostUi(delegate { ItemStatus(start, "检查中…"); CodexStatus("检查中…"); });
-                        progress.Report("核对应用版本、物理网卡、服务和防火墙…");
+                        progress.Report("核对应用版本、配置网卡、服务和防火墙…");
                         var elapsed = Stopwatch.StartNew();
                         var prepared = skipProbe ? null : TransparentSession.TryPrepare(cfg);
                         token.ThrowIfCancellationRequested();

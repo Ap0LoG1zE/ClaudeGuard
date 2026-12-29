@@ -10,6 +10,17 @@ $asm=[Reflection.Assembly]::LoadFrom((Join-Path $root 'bin\ClaudeGuard.exe'))
 $static=[Reflection.BindingFlags]'NonPublic,Static'
 $inst=[Reflection.BindingFlags]'NonPublic,Instance'
 if ($asm.GetType('ClaudeGuard.GuardEngine') -or $asm.GetType('ClaudeGuard.Firewall')) {throw 'Rebuild before testing retired CLI arguments'}
+$order=$asm.GetType('ClaudeGuard.TransparentSession').GetMethod('TryInOrder',$static)
+$seen=New-Object 'Collections.Generic.List[string]'
+$attempt=[Func[string,bool]]{param($name) $seen.Add($name); return ($name -eq 'WLAN')}
+$order.Invoke($null,@([string[]]@('Dr.COM','WLAN','Ethernet'),$attempt))
+if (($seen -join ',') -cne 'Dr.COM,WLAN') {throw 'Adapter order or stop condition failed'}
+$seen.Clear()
+try { $order.Invoke($null,@([string[]]@('Ethernet','Dr.COM'),$attempt)); throw 'All adapters failed open' }
+catch [System.Management.Automation.MethodInvocationException] {
+    if ($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]) {throw}
+}
+if (($seen -join ',') -cne 'Ethernet,Dr.COM') {throw 'Unexpected fallback outside list'}
 # The Windows checks must not pick up modules from a PowerShell 7 parent.
 $execute=$asm.GetType('ClaudeGuard.TransparentSession').GetMethod('Execute',$static)
 $before=$env:PSModulePath
