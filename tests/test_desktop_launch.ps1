@@ -11,7 +11,11 @@ try {
         foreach ($value in $null,'http://127.0.0.1:7897') {
             $env:ALL_PROXY=$env:HTTPS_PROXY=$env:HTTP_PROXY=$value
             $env:NO_PROXY='*'
-            $p=$job.GetMethod($name,$flags).Invoke($null,@($exe,21981))
+            # The registered MSIX alias is covered separately in test_codex_identity.
+            $p=if ($name -eq 'StartCodex') {
+                $arg=$job.GetMethod('CodexArgument',$flags).Invoke($null,@(21981))
+                $job.GetMethod('StartWithProxy',$flags).Invoke($null,@($exe,$arg,$d,21981))
+            } else { $job.GetMethod($name,$flags).Invoke($null,@($exe,21981)) }
             try {
                 if (!$p.WaitForExit(6000) -or $p.ExitCode) { throw "$name failed: $($p.ExitCode)" }
                 if ($env:HTTPS_PROXY -ne $value) { throw 'Parent environment changed' }

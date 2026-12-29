@@ -15,6 +15,7 @@ namespace ClaudeGuard
         internal enum State { Idle, Checking, Running, Waiting, Unknown, Helper }
         readonly string[] paths;
         readonly string expected;
+        readonly bool packaged;
         readonly Stopwatch clock = Stopwatch.StartNew();
         long seen = -1, gone = -1, retry;
         bool pending;
@@ -27,6 +28,7 @@ namespace ClaudeGuard
         internal DesktopHandoff(string[] paths, int port, bool codex)
         {
             this.paths = paths;
+            packaged = codex && paths.Any(p => p.IndexOf(@"\WindowsApps\OpenAI.Codex_", StringComparison.OrdinalIgnoreCase) >= 0);
             expected = codex ? AppProxy.Endpoint(port) : "socks5://127.0.0.1:" + port;
         }
 
@@ -74,6 +76,12 @@ namespace ClaudeGuard
                     using (row)
                     {
                         State state = Classify(row["CommandLine"] as string);
+                        if (packaged && state == State.Running)
+                        {
+                            bool? identity = TransparentJob.HasCodexIdentity(Convert.ToInt32(row["ProcessId"]));
+                            if (!identity.HasValue) state = State.Unknown;
+                            else if (!identity.Value) state = State.Waiting;
+                        }
                         if (state == State.Running)
                         {
                             rootId = Convert.ToInt32(row["ProcessId"]);
@@ -151,9 +159,8 @@ namespace ClaudeGuard
                 if (now - gone < 700) return State.Waiting;
             }
             if (!pending && !request) return State.Idle;
-            launch();
-            pending = false;
-            gone = -1;
+            try { launch(); }
+            finally { pending = false; gone = -1; }
             return State.Running;
         }
     }

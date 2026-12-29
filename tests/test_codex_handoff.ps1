@@ -10,8 +10,11 @@ $exe="$d\CGManualFixture.exe"
 $job=$a.GetType('ClaudeGuard.TransparentJob',$true)
 $launch=[Action]{
     $script:launches++
-    $method=if ($codex) {'StartCodex'} else {'StartClaude'}
-    $script:replacement=$job.GetMethod($method,[Reflection.BindingFlags]'Static,NonPublic').Invoke($null,@($exe,21981))
+    $flags=[Reflection.BindingFlags]'Static,NonPublic'
+    $script:replacement=if ($codex) {
+        $arg=$job.GetMethod('CodexArgument',$flags).Invoke($null,@(21981))
+        $job.GetMethod('StartWithProxy',$flags).Invoke($null,@($exe,$arg,$d,21981))
+    } else { $job.GetMethod('StartClaude',$flags).Invoke($null,@($exe,21981)) }
 }
 $notify=[Action]{$script:notices++}
 function New-Observer([int]$port) { $ctor.Invoke(@([string[]]@($exe),$port,$codex)) }
@@ -60,6 +63,22 @@ try {
         Start-Sleep -Milliseconds 800
         Wait-State Idle
         if ($script:launches -ne 1) { throw 'Reopened a correctly launched app' }
+        $main=Start-Process $exe -WindowStyle Hidden -PassThru
+        Wait-State Waiting
+        Stop-Fixture $main
+        $fail=[Action]{ throw 'Simulated launch failure' }
+        $timer=[Diagnostics.Stopwatch]::StartNew()
+        do {
+            try { [void]$poll.Invoke($observer,@($false,$fail,$notify)) }
+            catch {
+                if ($_.Exception.ToString() -notmatch 'Simulated launch failure') { throw }
+                break
+            }
+            Start-Sleep -Milliseconds 100
+        } while ($timer.ElapsedMilliseconds -lt 6000)
+        if ($timer.ElapsedMilliseconds -ge 6000 -or (Read-State) -ne 'Idle' -or $script:launches -ne 1) {
+            throw 'Failed launch did not return to idle'
+        }
         Write-Host "$scheme manual prompt, one relaunch, helper filtering, restart and port change passed"
     }
 } finally {

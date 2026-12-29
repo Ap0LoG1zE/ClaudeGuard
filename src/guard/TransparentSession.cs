@@ -278,10 +278,21 @@ $s.ProcessId
             CheckListener(port);
             Monitor(engine);
             cancel.ThrowIfCancellationRequested();
-            using (var child = codex ? TransparentJob.StartCodex(path, port) : TransparentJob.StartClaude(path, port))
+            Process started;
+            try { started = codex ? TransparentJob.StartCodex(path, port) : TransparentJob.StartClaude(path, port); }
+            catch (InvalidDataException ex)
+            {
+                if (!codex) throw;
+                throw new CodexLaunchException(ex);
+            }
+            using (var child = started)
                 GuardLog.Write(name + " launched by Guard: PID=" + child.Id + " loopback port=" + port + " reason=" + reason);
         }
 
+        sealed class CodexLaunchException : Exception
+        {
+            internal CodexLaunchException(Exception cause) : base("Codex 启动失败。" + cause.Message, cause) {}
+        }
         internal const string Waiting = "等待 Claude Desktop 完全退出后重新启动。";
         internal const string Unknown = "无法确认 Claude Desktop 启动参数。";
         internal const string Checking = "正在核对 Claude Desktop 启动参数。";
@@ -318,7 +329,14 @@ $s.ProcessId
                 if (cfg.ProtectCodex)
                 {
                     bool request = takeCodex != null && takeCodex();
-                    var current = codex.Poll(request, launchCodex, () => promptCodex = true);
+                    DesktopHandoff.State current;
+                    try { current = codex.Poll(request, launchCodex, () => promptCodex = true); }
+                    catch (CodexLaunchException ex)
+                    {
+                        GuardLog.Write(ex.Message);
+                        Stage(ex.Message);
+                        current = DesktopHandoff.State.Idle;
+                    }
                     if (previousCodex != current) GuardLog.Write("Codex desktop state: " + current);
                     if (codexAvailable != null && (request || previousCodex != current))
                         codexAvailable(current);

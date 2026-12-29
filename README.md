@@ -1,8 +1,8 @@
-# ClaudeGuard 0.3.6
+# ClaudeGuard 0.3.7
 
 Windows 托盘工具，为 Claude Desktop 提供专用代理、按程序生效的常驻出站封锁和启动前环境检查。也支持 Codex、Claude Code 和上传文件元数据清理。
 
-**[下载 Windows x64 安装包](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.6/ClaudeGuard-0.3.6-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.3.6) · [环境配置 Skill](skills/claude-local-env/SKILL.md) · [Ubuntu 版](ubuntu/README.md)
+**[下载 Windows x64 安装包](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.7/ClaudeGuard-0.3.7-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.3.7) · [环境配置 Skill](skills/claude-local-env/SKILL.md) · [Ubuntu 版](ubuntu/README.md)
 
 [部署流程图](docs/deployment.svg) · [启动与退出说明](docs/WINDOWS_TRANSPARENT.md#从启动到退出)
 
@@ -10,7 +10,7 @@ Windows 托盘工具，为 Claude Desktop 提供专用代理、按程序生效�
 
 需要 Windows 10/11 x64、.NET Framework 4.7.2 或更高版本，以及当前用户安装的正式版 Claude Desktop x64。请先保存工作，退出旧版 Guard、Claude 和 Codex。首次启用防护可能中断已运行的会话。
 
-1. 运行 `ClaudeGuard-0.3.6-win-x64-Setup.exe`，勾选创建专用桌面快捷方式。安装包和 Guard 均未签名。
+1. 运行 `ClaudeGuard-0.3.7-win-x64-Setup.exe`，勾选创建专用桌面快捷方式。安装包和 Guard 均未签名。
 2. 选择当前用户可写且其他普通用户不能修改的本地目录。本次发布的离线包内含校验过的 Mihomo 和 ProxiFyre 安装程序。在线版从上游下载并校验这些组件。系统运行库仍可能需要联网。确认系统提示后，按需安装专用服务和驱动。若系统要求重启，请重启后再继续。
 3. 打开安装目录的 `runtime`，按下节配置两个 JSON 文件。安装结束不会自动打开 Guard、Claude 或 Codex。
 4. 用普通用户双击 **ClaudeGuard.exe**。等待 Windows 通知防护就绪，再右键托盘图标启动 Claude Desktop 或 Codex。
@@ -64,7 +64,8 @@ Guard 版本或目标应用变化、摘要缺失或损坏、初始化未完成�
 - **打开 Guard** 会核对应用版本、Windows 防火墙和专用服务，启动独立代理并按需验证出口。首次写入或更新规则时可能请求管理员授权。未通过检查时托盘会显示原因。两款应用都可启动时，Windows 通知会提示“现在可以启动 Claude Desktop 和 Codex”。
 - **启动应用** 可双击桌面的 **Claude (Guard)** 或 **Codex (Guard)**。Guard 检查通过后才启动所选应用。Codex 快捷方式使用黑色圆角底和白色标志。Claude 图标取自本机已安装的应用，缺少图标时使用 Guard 图标。单独打开 Guard 不启动客户端。若应用已运行，重复请求不会排队等待下次启动。
 - **应用更新** 首次启动生成 `runtime\app-env.json`，按程序完整路径记录本地 HTTP(S) 代理和回环例外。启动及版本更新时核对并修复，使用 settings.json 顶层 port。Guard 启动桌面应用时读取并验证这一配置。不要手动编辑此文件。
-- **从原版图标打开应用** 如果桌面主进程缺少当前专用代理参数，Guard 会发 Windows 通知并显示「等待退出」。请保存工作并完全退出对应应用。Guard 确认进程退出并复查代理后，带参数重开一次。只关闭窗口可能仍有后台进程。Guard 重启后会重新核对已有主进程的代理参数，匹配时不会要求退出。退出 Guard 会取消待重开的请求。
+- **从原版图标打开应用** 如果桌面主进程缺少当前专用代理参数，或旧版 Guard 启动的 Codex 缺少程序包身份，Guard 会发 Windows 通知并显示「等待退出」。请保存工作并完全退出对应应用。Guard 确认进程退出并复查代理后，带参数重开一次。只关闭窗口可能仍有后台进程。Guard 重启后会重新核对已有主进程，检查通过时不会要求退出。退出 Guard 会取消待重开的请求。
+- **Codex 程序包身份** Guard 使用 Codex 包注册的 `chatgpt-desktop.exe` 执行别名，保留独立代理参数和进程环境。在应用运行前核对包版本、应用 ID 和受防火墙保护的程序路径。若提示启动失败，请检查 Windows 的「应用执行别名」和 Codex 安装，更新后重启 Guard 再试。Guard 不会回退到无程序包身份的启动方式。
 - **代理范围** 托盘和 Guard 快捷方式会为新进程设置专用代理参数和局部环境变量。原版快捷方式不会读取 Guard 的 `app-env.json`。请用实际连接核实流量路径。
 - **Codex** 启用保护后，Guard 在首次启动和应用更新后核对 `%USERPROFILE%\.codex\config.toml` 的 `[shell_environment_policy.set]`，设置 HTTP_PROXY、HTTPS_PROXY 和 NO_PROXY，清除该表中的 ALL_PROXY。设置了 CODEX_HOME 时使用其目录。首次修改已有文件会保留同目录的 `config.toml.before-claudeguard.bak`。设置影响 Codex 启动的命令，退出 Guard 后仍保留，使用这些变量的命令可能无法联网。允许其他配置项包含多行提示词。代理表内无法安全合并的写法会阻止自动写入。桌面主程序和 CLI 自身的联网仍取决于启动环境。
 - **终端中的 Codex CLI** 直接输入 `codex` 不会触发桌面切换。Guard 发现 CLI 进程后不能补写它自己的环境变量。使用独立终端时，需在启动 CLI 前给该进程配置指向 Guard 本地监听端口的 HTTP_PROXY、HTTPS_PROXY，并确认没有其他代理或绕过规则。请勿将这些变量写入 Windows 全局环境。

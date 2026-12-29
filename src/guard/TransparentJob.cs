@@ -90,13 +90,71 @@ namespace ClaudeGuard
             return StartWithProxy(exe, "--proxy-server=socks5://127.0.0.1:" + port, Path.GetDirectoryName(exe), port);
         }
 
+        const string CodexFamily = "OpenAI.Codex_2p2nqsd0c76g0";
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
+        static extern int GetPackageFullName(IntPtr process, ref int length, StringBuilder name);
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
+        static extern int GetApplicationUserModelId(IntPtr process, ref int length, StringBuilder name);
+
+        static void CheckCodexIdentity(IntPtr process, string exe)
+        {
+            var name = new StringBuilder(512);
+            int length = name.Capacity;
+            string package = Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(exe)));
+            if (GetPackageFullName(process, ref length, name) != 0 ||
+                !String.Equals(name.ToString(), package, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Codex 程序包身份或版本不匹配，请重新检查应用更新。");
+            length = name.Capacity;
+            if (GetApplicationUserModelId(process, ref length, name) != 0 || name.ToString() != CodexFamily + "!App")
+                throw new InvalidDataException("Codex 启动入口不匹配。");
+            var image = new StringBuilder(32768);
+            length = image.Capacity;
+            if (!QueryFullProcessImageName(process, 0, image, ref length) ||
+                !String.Equals(image.ToString(), exe, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Codex 实际路径与防火墙保护路径不匹配。");
+        }
+
+        internal static bool? HasCodexIdentity(int pid)
+        {
+            IntPtr process = OpenProcess(0x1000, false, pid);
+            if (process == IntPtr.Zero) return null;
+            try
+            {
+                var id = new StringBuilder(512);
+                int length = id.Capacity;
+                int error = GetPackageFullName(process, ref length, id);
+                if (error == 15700) return false;
+                if (error != 0) return null;
+                length = id.Capacity;
+                error = GetApplicationUserModelId(process, ref length, id);
+                if (error == 15703) return false;
+                if (error != 0) return null;
+                return id.ToString() == CodexFamily + "!App";
+            }
+            finally { CloseHandle(process); }
+        }
+
+        static string CodexArgument(int port) { return "--proxy-server=" + AppProxy.Endpoint(port); }
+
         internal static Process StartCodex(string exe, int port)
         {
+            try { return LaunchCodex(exe, port, false); }
+            catch (Win32Exception ex)
+            {
+                throw new InvalidDataException("请检查 Codex 应用执行别名。Windows 错误 " + ex.NativeErrorCode, ex);
+            }
+        }
+
+        // The registered execution alias supplies the package token. A window
+        // AppUserModelID alone cannot give the process a package identity.
+        static Process LaunchCodex(string exe, int port, bool checkOnly)
+        {
             if (port < 1024 || port > 65535) throw new ArgumentOutOfRangeException("port");
-            // Match the registered MSIX shortcut for taskbar grouping and icon lookup.
-            // Keep CreateProcess so the proxy environment is established before resume.
-            return Launch(exe, "--proxy-server=" + AppProxy.Endpoint(port),
-                Path.GetDirectoryName(exe), port, IntPtr.Zero, "OpenAI.Codex_2p2nqsd0c76g0!App");
+            string alias = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                @"Microsoft\WindowsApps", CodexFamily, "chatgpt-desktop.exe");
+            if (!File.Exists(alias)) throw new InvalidDataException("找不到 Codex 的 chatgpt-desktop.exe 应用执行别名，请检查 Windows 应用执行别名和 Codex 安装。");
+            return Launch(exe, CodexArgument(port),
+                Path.GetDirectoryName(exe), port, IntPtr.Zero, alias, checkOnly);
         }
 
         internal static Process StartWithProxy(string exe, string args, string cwd, int proxyPort)
@@ -104,7 +162,7 @@ namespace ClaudeGuard
             return Launch(exe, args, cwd, proxyPort, IntPtr.Zero);
         }
 
-        static Process Launch(string exe, string args, string cwd, int proxyPort, IntPtr job, string appId = null)
+        static Process Launch(string exe, string args, string cwd, int proxyPort, IntPtr job, string alias = null, bool checkOnly = false)
         {
             Startup si = new Startup { size = Marshal.SizeOf(typeof(Startup)) };
             Child child;
@@ -112,23 +170,24 @@ namespace ClaudeGuard
             IntPtr env = ChildEnvironment(proxyPort);
             try
             {
-                if (appId != null)
-                {
-                    si.title = Marshal.StringToHGlobalUni(appId);
-                    si.flags |= 0x1000; // STARTF_TITLEISAPPID
-                }
                 // CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED
-                if (!CreateProcess(exe, cmd, IntPtr.Zero, IntPtr.Zero, false, 0x08000404,
+                if (!CreateProcess(alias ?? exe, cmd, IntPtr.Zero, IntPtr.Zero, false, 0x08000404,
                     env, cwd, ref si, out child)) throw new Win32Exception();
             }
             finally
             {
-                Marshal.FreeHGlobal(si.title);
                 Marshal.FreeHGlobal(env);
             }
             Process result = null;
             try
             {
+                if (alias != null) CheckCodexIdentity(child.process, exe);
+                if (checkOnly)
+                {
+                    // The diagnostic never resumes the new process or touches an existing instance.
+                    if (!TerminateProcess(child.process, 0)) throw new Win32Exception();
+                    return null;
+                }
                 if (job != IntPtr.Zero && !AssignProcessToJobObject(job, child.process)) throw new Win32Exception();
                 result = Process.GetProcessById(child.pid);
                 // Pin the process handle before resuming a possibly short-lived child.

@@ -214,7 +214,7 @@ namespace ClaudeGuard
 
         void OnProgress(string text)
         {
-            if (text == TransparentSession.Paused || TransparentSession.IsPrompt(text))
+            if (text == TransparentSession.Paused || TransparentSession.IsPrompt(text) || text.StartsWith("Codex 启动失败。"))
             {
                 report(text, false);
                 return;

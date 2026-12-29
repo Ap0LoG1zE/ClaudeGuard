@@ -30,6 +30,11 @@ namespace ClaudeGuard
         private void ProxyStatus(string text, bool error)
         {
             if (quitting) return;
+            if (text.StartsWith("Codex 启动失败。"))
+            {
+                icon.ShowBalloonTip(10000, "ClaudeGuard · Codex", text, ToolTipIcon.Warning);
+                return;
+            }
             if (TransparentSession.IsPrompt(text))
             {
                 proxyReadyNotified = true;
