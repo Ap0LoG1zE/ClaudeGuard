@@ -4,6 +4,11 @@ $root=Split-Path -Parent $PSScriptRoot
 $asm=[Reflection.Assembly]::LoadFrom((Join-Path $root 'bin\ClaudeGuard.exe'))
 $static=[Reflection.BindingFlags]'NonPublic,Static'
 $inst=[Reflection.BindingFlags]'NonPublic,Instance'
+# Reject retired shortcuts before taking the tray mutex or starting a helper.
+$program=$asm.GetType('ClaudeGuard.Program',$true)
+foreach ($arg in '--start-stack','--START-STACK') {
+    if ($program::Main([string[]]@($arg)) -ne 2) {throw 'Retired launcher accepted'}
+}
 # Legacy Clash settings must not become dependencies of the dedicated core.
 $health=$asm.GetType('ClaudeGuard.HealthChecker').GetMethod('CheckDedicated',$static)
 $opt=[Activator]::CreateInstance($asm.GetType('ClaudeGuard.GuardConfig'))

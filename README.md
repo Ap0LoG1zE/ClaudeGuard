@@ -4,7 +4,7 @@ Windows 托盘工具，为 Claude Desktop 提供专用代理、按程序生效�
 
 **[下载 Windows x64 安装包](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.7/ClaudeGuard-0.3.7-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.3.7) · [环境配置 Skill](skills/claude-local-env/SKILL.md) · [Ubuntu 版](ubuntu/README.md)
 
-[部署流程图](docs/deployment.svg) · [启动与退出说明](docs/WINDOWS_TRANSPARENT.md#从启动到退出)
+[部署流程图](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.7/deployment.png) · [故障排查](docs/TROUBLESHOOTING.md) · [启动与退出说明](docs/WINDOWS_TRANSPARENT.md#从启动到退出)
 
 ## 安装
 

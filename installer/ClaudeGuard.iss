@@ -59,6 +59,8 @@ Source: "..\README.md"; DestDir: "{app}"
 Source: "..\LICENSE"; DestDir: "{app}"
 Source: "..\docs\third-party\THIRD_PARTY_NOTICES-*.txt"; DestDir: "{app}\docs\third-party"
 Source: "..\docs\WINDOWS_TRANSPARENT.md"; DestDir: "{app}\docs"
+Source: "..\docs\TROUBLESHOOTING.md"; DestDir: "{app}\docs"
+Source: "..\scripts\watch-desktop-proxy.ps1"; DestDir: "{app}\scripts"
 Source: "..\skills\claude-local-env\*"; DestDir: "{app}\skills\claude-local-env"; Flags: recursesubdirs
 Source: "{tmp}\Claude.ico"; DestDir: "{app}\Icons"; Flags: external skipifsourcedoesntexist ignoreversion
 Source: "..\assets\Codex-black-tile.ico"; DestDir: "{app}\Icons"; Flags: ignoreversion

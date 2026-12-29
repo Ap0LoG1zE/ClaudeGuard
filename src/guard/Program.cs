@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Text;
@@ -32,6 +31,8 @@ namespace ClaudeGuard
         [STAThread]
         public static int Main(string[] args)
         {
+            // Reject obsolete shortcuts before they can enter the legacy tray or change policy.
+            if (Array.Exists(args, a => String.Equals(a, "--start-stack", StringComparison.OrdinalIgnoreCase))) return 2;
             string launch = LaunchEvent(args);
             if (Array.IndexOf(args, "--launch") >= 0 && launch == null) return 2;
             if (Array.Exists(args, a => String.Equals(a, "--transparent", StringComparison.OrdinalIgnoreCase)))
@@ -41,29 +42,6 @@ namespace ClaudeGuard
             ServicePointManager.DefaultConnectionLimit = 16;
             try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; } catch { }
             if (args.Length != 0) { try { GuardLog.CleanupOnStartup(); } catch { } }
-            if (Array.IndexOf(args, "--start-stack") >= 0)
-            {
-                try
-                {
-                    string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
-                    string script = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "scripts", "start_stack.ps1"));
-                    if (!File.Exists(script))
-                    {
-                        GuardLog.Write("start-stack script missing: " + script);
-                        MessageBox.Show("找不到启动脚本。请从发布包解压后运行，并保留 scripts 文件夹与 ClaudeGuard.exe 的相对位置。", "ClaudeGuard", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        return 4;
-                    }
-                    System.Diagnostics.ProcessStartInfo psi = new System.Diagnostics.ProcessStartInfo();
-                    psi.FileName = ps;
-                    psi.Arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\" -LauncherPid " + System.Diagnostics.Process.GetCurrentProcess().Id;
-                    psi.UseShellExecute = false;
-                    psi.CreateNoWindow = true;
-                    psi.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden;
-                    System.Diagnostics.Process.Start(psi);
-                    return 0;
-                }
-                catch (Exception ex) { GuardLog.Write("start-stack launcher error: " + ex.Message); return 5; }
-            }
             string cfgPath = ArgValue(args, "--config") ?? GuardPaths.DefaultConfig;
             GuardConfig cfg;
             try { cfg = GuardConfig.Load(cfgPath); }
