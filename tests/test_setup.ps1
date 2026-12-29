@@ -15,7 +15,10 @@ function Test-LaunchIcons {
     foreach($name in 'Claude','Codex'){
         $link=$shell.CreateShortcut("$dir\$name (Guard).lnk")
         $icon="$dir\Icons\$name.ico"
-        if($name -eq 'Codex' -and !(Get-AppxPackage OpenAI.Codex)){ $icon="$dir\ClaudeGuard.exe" }
+        if($name -eq 'Codex'){
+            $icon="$dir\Icons\Codex-black-tile.ico"
+            if((Get-FileHash $icon).Hash -ne (Get-FileHash "$root\assets\Codex-black-tile.ico").Hash){ throw "Codex icon mismatch" }
+        }
         if($link.TargetPath -ne "$dir\ClaudeGuard.exe" -or $link.Arguments -cne "--launch $($name.ToLowerInvariant())" -or
            !(Test-Path $icon) -or $link.IconLocation -ne "$icon,0"){throw "Incorrect $name shortcut $($link.IconLocation)"}
         if($icon.EndsWith('.ico')){

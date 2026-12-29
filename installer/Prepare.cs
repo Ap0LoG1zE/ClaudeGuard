@@ -61,26 +61,10 @@ internal static class Prepare
         }
     }
 
-    static void ShortcutIcons(string desktop)
+    static void ClaudeShortcutIcon(string desktop)
     {
         try { PackageIcon(Directory.GetParent(Path.GetDirectoryName(desktop)).FullName, "Claude.ico"); }
         catch (Exception e) { Console.Error.WriteLine("Claude icon: " + e.Message); }
-        try
-        {
-            const string query = @"$p=@(Get-AppxPackage -Name OpenAI.Codex -PackageTypeFilter Main | Where-Object {
-                $_.PackageFamilyName -eq 'OpenAI.Codex_2p2nqsd0c76g0' -and !$_.IsDevelopmentMode -and $_.Status -eq 'Ok'
-            })
-            if ($p.Count -eq 1) { [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($p[0].InstallLocation)) }";
-            string result = TransparentSession.Execute(@"WindowsPowerShell\v1.0\powershell.exe",
-                "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(query)),15000,null);
-            if (String.IsNullOrWhiteSpace(result)) return;
-            string root = Encoding.Unicode.GetString(Convert.FromBase64String(result));
-            string icon = Path.Combine(root, @"app\resources\chatgpt-app-dark.ico");
-            if (!File.Exists(icon)) icon = Path.Combine(root, @"app\resources\icon-chatgpt.ico");
-            if (File.Exists(icon)) File.Copy(icon, "Codex.ico", true);
-            else PackageIcon(root, "Codex.ico");
-        }
-        catch (Exception e) { Console.Error.WriteLine("Codex icon: " + e.Message); }
     }
 
     public static int Main(string[] args)
@@ -91,7 +75,7 @@ internal static class Prepare
             string desktop;
             try { desktop = DesktopUpdate.Registered(); }
             catch (Exception) { return 11; }
-            ShortcutIcons(desktop);
+            ClaudeShortcutIcon(desktop);
             using (var zip = ZipFile.OpenRead("mihomo.zip"))
             {
                 var entry = zip.GetEntry("mihomo-windows-amd64-v1.exe");

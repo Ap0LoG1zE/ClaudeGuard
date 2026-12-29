@@ -61,7 +61,7 @@ Source: "..\THIRD_PARTY*"; DestDir: "{app}"
 Source: "..\docs\WINDOWS_TRANSPARENT.md"; DestDir: "{app}\docs"
 Source: "..\skills\claude-local-env\*"; DestDir: "{app}\skills\claude-local-env"; Flags: recursesubdirs
 Source: "{tmp}\Claude.ico"; DestDir: "{app}\Icons"; Flags: external skipifsourcedoesntexist ignoreversion
-Source: "{tmp}\Codex.ico"; DestDir: "{app}\Icons"; Flags: external skipifsourcedoesntexist ignoreversion
+Source: "..\assets\Codex-black-tile.ico"; DestDir: "{app}\Icons"; Flags: ignoreversion
 #ifdef Smoke
 #define LinkDir "{app}"
 #else
@@ -69,7 +69,7 @@ Source: "{tmp}\Codex.ico"; DestDir: "{app}\Icons"; Flags: external skipifsourced
 #endif
 [Icons]
 Name: "{#LinkDir}\Claude (Guard)"; Filename: "{app}\ClaudeGuard.exe"; Parameters: "--launch claude"; WorkingDir: "{app}"; IconFilename: "{code:LaunchIcon|Claude}"; Tasks: guardlaunch
-Name: "{#LinkDir}\Codex (Guard)"; Filename: "{app}\ClaudeGuard.exe"; Parameters: "--launch codex"; WorkingDir: "{app}"; IconFilename: "{code:LaunchIcon|Codex}"; Tasks: guardlaunch
+Name: "{#LinkDir}\Codex (Guard)"; Filename: "{app}\ClaudeGuard.exe"; Parameters: "--launch codex"; WorkingDir: "{app}"; IconFilename: "{app}\Icons\Codex-black-tile.ico"; Tasks: guardlaunch
 #ifndef Smoke
 Name: "{userprograms}\ClaudeGuard"; Filename: "{app}\ClaudeGuard.exe"; WorkingDir: "{app}"
 Name: "{userdesktop}\ClaudeGuard"; Filename: "{app}\ClaudeGuard.exe"; WorkingDir: "{app}"; Tasks: desktopicon
