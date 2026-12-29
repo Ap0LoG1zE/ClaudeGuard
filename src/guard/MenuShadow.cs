@@ -72,8 +72,9 @@ namespace ClaudeGuard
                         if (!Upload(bitmap, pos)) { Release(); return; }
                     rendered = menu.Size;
                 }
-                // SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW
-                if (!SetWindowPos(Handle, menu.Handle, pos.X, pos.Y, 0, 0, 0x49)) Release();
+                // Activating the shadow dismisses the real NotifyIcon menu immediately.
+                const uint SWP_NOSIZE = 0x01, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40;
+                if (!SetWindowPos(Handle, menu.Handle, pos.X, pos.Y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW)) Release();
             }
             catch (System.ComponentModel.Win32Exception) { Release(); }
         }

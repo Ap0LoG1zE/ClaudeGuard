@@ -75,7 +75,8 @@ internal static class Prepare
                 "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(query)),15000,null);
             if (String.IsNullOrWhiteSpace(result)) return;
             string root = Encoding.Unicode.GetString(Convert.FromBase64String(result));
-            string icon = Path.Combine(root, @"app\resources\icon-chatgpt.ico");
+            string icon = Path.Combine(root, @"app\resources\chatgpt-app-dark.ico");
+            if (!File.Exists(icon)) icon = Path.Combine(root, @"app\resources\icon-chatgpt.ico");
             if (File.Exists(icon)) File.Copy(icon, "Codex.ico", true);
             else PackageIcon(root, "Codex.ico");
         }

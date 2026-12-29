@@ -1,4 +1,4 @@
-# ClaudeGuard 0.3.4 Windows 透明代理测试说明
+# ClaudeGuard 0.3.5 Windows 透明代理测试说明
 
 **安装包用户** 请先看 [README](../README.md)。安装包使用便携配置，文中手动部署的 `bin\ClaudeGuard.exe` 对应安装目录下的 `ClaudeGuard.exe`，代理设置位于 `runtime\settings.json`。只检查独立核心，不要求外部代理、TUN 或系统代理。安装程序已创建模板并按需调用官方服务安装包，无需重复手动安装。仅在安装程序新建专用服务或用户已确认恢复中断安装、服务已停止且策略不存在时，Guard 才会在首次授权后创建初始策略。已有配置冲突时请先核对归属。
 
