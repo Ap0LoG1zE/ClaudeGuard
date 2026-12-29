@@ -581,6 +581,7 @@ try {
         if ($json.IndexOf('DesktopGate', [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { throw 'DesktopGate must not appear in rules' }
         Assert-NoLeak $json $result
         $rules = ConvertFrom-Json $json
+        if ($rules.excludes.Count -ne 1 -or $rules.excludes[0] -cne $c.core) { throw 'wrong core exclusion' }
         $proxies = @($rules.proxies)
         if ($proxies.Count -ne 1) { throw 'expected exactly one proxy rule' }
         $proxy = $proxies[0]

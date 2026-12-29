@@ -384,8 +384,14 @@ exit 0
                 if (!String.Equals(desktop, current.Desktop, StringComparison.OrdinalIgnoreCase) &&
                     !IsUpgrade(desktop, current.Desktop)) return false;
                 string[] paths = apps.Cast<string>().Skip(1).ToArray();
-                return CodexPackage.ValidPaths(paths) &&
-                    TransparentDesktop.Equal(policy, StrictJson.Parse(TransparentDesktop.RulesFor(current, paths, desktop)));
+                if (!CodexPackage.ValidPaths(paths)) return false;
+                var expected = (Dictionary<string, object>)StrictJson.Parse(
+                    TransparentDesktop.RulesFor(current, paths, desktop));
+                if (TransparentDesktop.Equal(policy, expected)) return true;
+                // Before the upstream-loop fix Guard wrote an empty exclusion list.
+                // Require an exact match for every other field before migration.
+                expected["excludes"] = new object[0];
+                return TransparentDesktop.Equal(policy, expected);
             }
             catch (Exception) { return false; }
         }

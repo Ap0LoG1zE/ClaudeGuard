@@ -35,7 +35,9 @@ namespace ClaudeGuard
         internal static string RulesFor(TransparentConfig cfg, string[] paths, string desktop = null)
         {
             return new JavaScriptSerializer().Serialize(new {
-                logLevel = "Warning", bypassLan = false, excludes = new string[0],
+                // A Guard launched by a protected client must not feed its upstream
+                // socket back into its own SOCKS listener via includeChildren.
+                logLevel = "Warning", bypassLan = false, excludes = new[] { Path.GetFullPath(cfg.Core) },
                 proxies = new[] { new {
                     appNames = new[] {desktop ?? cfg.Desktop}.Concat(paths).ToArray(), includeChildren = true,
                     socks5ProxyEndpoint = "127.0.0.1:" + cfg.Port, socks5Transport = "TCP",

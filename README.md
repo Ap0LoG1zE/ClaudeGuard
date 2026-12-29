@@ -45,6 +45,8 @@ Windows 托盘工具，为 Claude Desktop 提供专用代理、按程序生效�
 
 核对 `allowedCountries`、`allowedRegions` 和 `expectedTimeZoneId`。模板使用美国俄勒冈州和 Windows 的 `Pacific Standard Time`，请按实际出口修改。Guard 会检查时钟、时区、Edge 语言、区域和 WebRTC 等项目。
 
+**从 Codex 或 Claude 内运行诊断**　ProxiFyre 默认接管子进程。Guard 生成的排除列表只写入专用 Mihomo 的完整路径，避免核心把上游连接重新交给自己。首次升级可能需要管理员授权同步旧规则。同步前请从 Windows 桌面独立启动 Guard 做联网检查。
+
 **需要开 Clash Verge 吗？** 不需要。Guard 只核对自己启动的 Mihomo 进程、TCP/UDP 监听端口、所选网卡和代理出口。不会检查 Clash 的监听端口、TUN 开关或 Windows 系统代理，旧配置的对应字段也不会阻止启动。专用核心只监听 127.0.0.1，关闭 IPv6 并拒绝 IPv6 目标地址。网卡存在 IPv6 地址不影响启动。此设置不控制远端服务器对域名的解析。两套核心需使用不同端口，系统路由或 DNS 冲突仍可能导致出口验证失败。
 
 需要调整系统和浏览器时，参照 [Windows 时区、校时、Edge 语言和 WebRTC 设置与回滚](skills/claude-local-env/references/environment.md)。安装包不会自动修改这些设置。

@@ -113,6 +113,14 @@ function Test-OwnedPolicy([string]$text) {
 }
 if(!(Test-OwnedPolicy $json.Replace('20.3155.2.0','20.3155.1.0').Replace('26.1218.6710.0','26.1218.6700.0'))){throw 'Older policy rejected'}
 if(Test-OwnedPolicy $json.Replace('20.3155.2.0','20.3155.3.0')){throw 'Downgrade allowed'}
+$oldPolicy=ConvertFrom-Json $json
+if ($oldPolicy.excludes.Count -ne 1 -or $oldPolicy.excludes[0] -cne [IO.Path]::GetFullPath($raw.core)) {throw 'Dedicated core must have a path-specific exclusion'}
+$oldPolicy.excludes=@()
+if (!(Test-OwnedPolicy ($oldPolicy|ConvertTo-Json -Depth 8))) {throw 'Legacy empty exclusions rejected'}
+$oldPolicy.excludes=@('mihomo.exe')
+if (Test-OwnedPolicy ($oldPolicy|ConvertTo-Json -Depth 8)) {throw 'Broad exclusion accepted'}
+$oldPolicy.excludes=@($raw.core,'cmd.exe')
+if (Test-OwnedPolicy ($oldPolicy|ConvertTo-Json -Depth 8)) {throw 'Additional exclusion accepted'}
 if(Test-OwnedPolicy $json.Replace('ChatGPT.exe','Other.exe')){throw 'Foreign policy allowed'}
 if(Test-OwnedPolicy $json.Replace('127.0.0.1','127.0.0.2')){throw 'Endpoint mismatch allowed'}
 $raw|Add-Member -NotePropertyName protectCodex -NotePropertyValue $false
