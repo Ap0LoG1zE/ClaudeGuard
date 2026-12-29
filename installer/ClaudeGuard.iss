@@ -2,8 +2,8 @@
 [Setup]
 AppId=Ap0LoG1zE.ClaudeGuard
 AppName=ClaudeGuard
-AppVersion=0.3.3
-VersionInfoVersion=0.3.3.0
+AppVersion=0.3.4
+VersionInfoVersion=0.3.4.0
 AppPublisher=Ap0LoG1zE
 AppPublisherURL=https://github.com/Ap0LoG1zE/ClaudeGuard
 DefaultDirName={localappdata}\Programs\ClaudeGuard
@@ -19,7 +19,7 @@ OutputBaseFilename=ClaudeGuard-Smoke
 Uninstallable=no
 UsePreviousAppDir=no
 #else
-OutputBaseFilename=ClaudeGuard-0.3.3-win-x64-Setup
+OutputBaseFilename=ClaudeGuard-0.3.4-win-x64-Setup
 #endif
 SetupIconFile=..\assets\claude-white.ico
 UninstallDisplayIcon={app}\ClaudeGuard.exe
@@ -60,10 +60,17 @@ Source: "..\LICENSE"; DestDir: "{app}"
 Source: "..\THIRD_PARTY*"; DestDir: "{app}"
 Source: "..\docs\WINDOWS_TRANSPARENT.md"; DestDir: "{app}\docs"
 Source: "..\skills\claude-local-env\*"; DestDir: "{app}\skills\claude-local-env"; Flags: recursesubdirs
-#ifndef Smoke
+Source: "{tmp}\Claude.ico"; DestDir: "{app}\Icons"; Flags: external skipifsourcedoesntexist ignoreversion
+Source: "{tmp}\Codex.ico"; DestDir: "{app}\Icons"; Flags: external skipifsourcedoesntexist ignoreversion
+#ifdef Smoke
+#define LinkDir "{app}"
+#else
+#define LinkDir "{userdesktop}"
+#endif
 [Icons]
-Name: "{userdesktop}\Claude (Guard)"; Filename: "{app}\ClaudeGuard.exe"; Parameters: "--launch claude"; WorkingDir: "{app}"; Tasks: guardlaunch
-Name: "{userdesktop}\Codex (Guard)"; Filename: "{app}\ClaudeGuard.exe"; Parameters: "--launch codex"; WorkingDir: "{app}"; Tasks: guardlaunch
+Name: "{#LinkDir}\Claude (Guard)"; Filename: "{app}\ClaudeGuard.exe"; Parameters: "--launch claude"; WorkingDir: "{app}"; IconFilename: "{code:LaunchIcon|Claude}"; Tasks: guardlaunch
+Name: "{#LinkDir}\Codex (Guard)"; Filename: "{app}\ClaudeGuard.exe"; Parameters: "--launch codex"; WorkingDir: "{app}"; IconFilename: "{code:LaunchIcon|Codex}"; Tasks: guardlaunch
+#ifndef Smoke
 Name: "{userprograms}\ClaudeGuard"; Filename: "{app}\ClaudeGuard.exe"; WorkingDir: "{app}"
 Name: "{userdesktop}\ClaudeGuard"; Filename: "{app}\ClaudeGuard.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 #endif
@@ -79,6 +86,12 @@ var
 procedure InitializeWizard;
 begin
   Downloads := CreateDownloadPage('准备 ClaudeGuard', '从官方发布页下载组件并核对 SHA-256', nil);
+end;
+
+function LaunchIcon(Name: String): String;
+begin
+  Result := ExpandConstant('{app}\Icons\') + Name + '.ico';
+  if not FileExists(Result) then Result := ExpandConstant('{app}\ClaudeGuard.exe');
 end;
 
 function FreshService: Boolean;

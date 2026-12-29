@@ -1,5 +1,5 @@
 # Requires a compatible, existing system service. Smoke builds cannot install drivers
-# or services, create shortcuts, or register an uninstaller.
+# or services, create desktop shortcuts, or register an uninstaller.
 param([switch]$Offline)
 $defines=@()
 if($Offline){$defines+='/DOffline'}
@@ -10,9 +10,25 @@ if(!(Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Services\ProxiFyreService')){thro
 & dist/setup-stage/compiler/tools/ISCC.exe /Q /DSmoke @defines installer/ClaudeGuard.iss
 if($LASTEXITCODE){throw 'Smoke compile failed'}
 $dir=Join-Path $root ("dist\中文 test "+[guid]::NewGuid().ToString('N')+'\ClaudeGuard')
+function Test-LaunchIcons {
+    $shell=New-Object -ComObject WScript.Shell
+    foreach($name in 'Claude','Codex'){
+        $link=$shell.CreateShortcut("$dir\$name (Guard).lnk")
+        $icon="$dir\Icons\$name.ico"
+        if($name -eq 'Codex' -and !(Get-AppxPackage OpenAI.Codex)){ $icon="$dir\ClaudeGuard.exe" }
+        if($link.TargetPath -ne "$dir\ClaudeGuard.exe" -or $link.Arguments -cne "--launch $($name.ToLowerInvariant())" -or
+           !(Test-Path $icon) -or $link.IconLocation -ne "$icon,0"){throw "Incorrect $name shortcut $($link.IconLocation)"}
+        if($icon.EndsWith('.ico')){
+            Add-Type -AssemblyName System.Drawing
+            $image=[Drawing.Icon]::new($icon,48,48)
+            $image.Dispose()
+        }
+    }
+}
 function Install-TestBuild {
     $proc=Start-Process -FilePath "$root\dist\ClaudeGuard-Smoke.exe" -WindowStyle Hidden -ArgumentList ('/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /DIR="'+$dir+'" /LOG="'+$root+'\dist\setup-smoke.log"') -Wait -PassThru
     if($proc.ExitCode -ne 0){throw "Smoke setup failed $($proc.ExitCode)"}
+    Test-LaunchIcons
 }
 Install-TestBuild
 $cfg=Get-Content "$dir\runtime\config.json" -Raw -Encoding utf8 | ConvertFrom-Json
