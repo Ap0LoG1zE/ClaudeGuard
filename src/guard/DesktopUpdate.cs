@@ -387,6 +387,14 @@ exit 0
                 if (!CodexPackage.ValidPaths(paths)) return false;
                 var expected = (Dictionary<string, object>)StrictJson.Parse(
                     TransparentDesktop.RulesFor(current, paths, desktop));
+                // A changed local port must migrate ProxiFyre together with the WFP allowlist.
+                string oldEndpoint = (string)proxy["socks5ProxyEndpoint"];
+                var match = Regex.Match(oldEndpoint, @"\A127\.0\.0\.1:([1-9][0-9]{3,4})\z");
+                int previous;
+                if (!match.Success || !Int32.TryParse(match.Groups[1].Value, out previous) ||
+                    previous < 1024 || previous > 65535) return false;
+                var prior = (Dictionary<string, object>)((object[])expected["proxies"])[0];
+                prior["socks5ProxyEndpoint"] = oldEndpoint;
                 if (TransparentDesktop.Equal(policy, expected)) return true;
                 // Before the upstream-loop fix Guard wrote an empty exclusion list.
                 // Require an exact match for every other field before migration.

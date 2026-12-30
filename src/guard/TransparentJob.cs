@@ -8,7 +8,7 @@ using System.Text;
 namespace ClaudeGuard
 {
     // Only the proxy core uses a kill-on-close job. Desktop launches are independent.
-    internal sealed class TransparentJob : IDisposable
+    internal sealed partial class TransparentJob : IDisposable
     {
         [StructLayout(LayoutKind.Sequential)]
         private struct Startup
@@ -162,7 +162,7 @@ namespace ClaudeGuard
             return Launch(exe, args, cwd, proxyPort, IntPtr.Zero);
         }
 
-        static Process Launch(string exe, string args, string cwd, int proxyPort, IntPtr job, string alias = null, bool checkOnly = false)
+        static Process Launch(string exe, string args, string cwd, int proxyPort, IntPtr job, string alias = null, bool checkOnly = false, CoreDiagnostics log = null)
         {
             Startup si = new Startup { size = Marshal.SizeOf(typeof(Startup)) };
             Child child;
@@ -171,7 +171,8 @@ namespace ClaudeGuard
             try
             {
                 // CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED
-                if (!CreateProcess(alias ?? exe, cmd, IntPtr.Zero, IntPtr.Zero, false, 0x08000404,
+                if (log != null) child = CreateCore(exe,cmd,env,cwd,log);
+                else if (!CreateProcess(alias ?? exe, cmd, IntPtr.Zero, IntPtr.Zero, false, 0x08000404,
                     env, cwd, ref si, out child)) throw new Win32Exception();
             }
             finally
@@ -192,6 +193,7 @@ namespace ClaudeGuard
                 result = Process.GetProcessById(child.pid);
                 // Pin the process handle before resuming a possibly short-lived child.
                 var pinned = result.Handle;
+                if (log != null) log.Start(child.pid);
                 if (ResumeThread(child.thread) != 1) throw new Win32Exception();
                 return result;
             }
@@ -270,6 +272,7 @@ namespace ClaudeGuard
             {
                 CloseHandle(handle);
                 handle = IntPtr.Zero;
+                if (diagnostics != null) diagnostics.Dispose();
             }
         }
     }

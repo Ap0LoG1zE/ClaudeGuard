@@ -1,19 +1,19 @@
-# ClaudeGuard 0.3.8
+# ClaudeGuard 0.3.9
 
 Windows 托盘工具，为 Claude Desktop 提供专用代理、按程序生效的常驻出站封锁和启动前环境检查。也支持 Codex、Claude Code 和上传文件元数据清理。
 
-**[下载 Windows x64 安装包](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.8/ClaudeGuard-0.3.8-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.3.8) · [环境配置 Skill](skills/claude-local-env/SKILL.md) · [Ubuntu 版](ubuntu/README.md)
+**[下载 Windows x64 安装包](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.9/ClaudeGuard-0.3.9-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.3.9) · [环境配置 Skill](skills/claude-local-env/SKILL.md) · [Ubuntu 版](ubuntu/README.md)
 
-[部署流程图](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.8/deployment.png) · [故障排查](docs/TROUBLESHOOTING.md) · [启动与退出说明](docs/WINDOWS_TRANSPARENT.md#从启动到退出)
+[部署流程图](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.9/deployment.png) · [故障排查](docs/TROUBLESHOOTING.md) · [启动与退出说明](docs/WINDOWS_TRANSPARENT.md#从启动到退出)
 
 ## 安装
 
 需要 Windows 10/11 x64、.NET Framework 4.7.2 或更高版本，以及当前用户安装的正式版 Claude Desktop x64。请先保存工作，退出旧版 Guard、Claude 和 Codex。首次启用防护可能中断已运行的会话。
 
-1. 运行 `ClaudeGuard-0.3.8-win-x64-Setup.exe`，勾选创建专用桌面快捷方式。安装包和 Guard 均未签名。
+1. 运行 `ClaudeGuard-0.3.9-win-x64-Setup.exe`，勾选创建专用桌面快捷方式。安装包和 Guard 均未签名。
 2. 选择当前用户可写且其他普通用户不能修改的本地目录。本次发布的离线包内含校验过的 Mihomo 和 ProxiFyre 安装程序。在线版从上游下载并校验这些组件。系统运行库仍可能需要联网。确认系统提示后，按需安装专用服务和驱动。若系统要求重启，请重启后再继续。
 3. 打开安装目录的 `runtime`，按下节配置两个 JSON 文件。安装结束不会自动打开 Guard、Claude 或 Codex。
-4. 用普通用户双击 **ClaudeGuard.exe**。等待 Windows 通知防护就绪，再右键托盘图标启动 Claude Desktop 或 Codex。
+4. 用普通用户双击 **ClaudeGuard.exe**，按提示授权写入防火墙和 WFP 规则。等待 Windows 通知防护就绪，再右键托盘图标启动 Claude Desktop 或 Codex。
 
 | 安装位置 | 内容 |
 | --- | --- |
@@ -81,7 +81,9 @@ Guard 版本或目标应用变化、摘要缺失或损坏、初始化未完成�
 
 ## 验证防护
 
-建议使用托盘或 Guard 快捷方式启动。原版入口启动后到切换完成前，应用可能使用 Clash 等本机代理。测试时曾观察到 Codex 连接 7897。通过 Guard 启动 Claude Desktop 后，采样到的 9 条 TCP 连接均指向专用 Mihomo 的 19981 端口。端口随配置变化，单次采样无法证明所有连接的出口。
+**严格回环白名单** 首次运行及受保护程序路径或端口变更时，请允许 Guard 写入 Windows Filtering Platform（WFP）规则。Guard 按 Windows 防火墙清单中的 EXE 完整路径限制出站回环连接，仅保留 `127.0.0.1` 上的 `runtime\settings.json` 顶层 `port`。其他本机端口、其他回环地址和 IPv6 回环都会被拦截。规则在 Guard 退出及系统重启后保留。每次启动和约 30 秒一次的后台复检会检查规则。写入或复核失败时 Guard 不会报告防护就绪。
+
+请优先用托盘或 Guard 快捷方式启动。WFP 不会将连接自动改道，也不验证端口由谁占用。Guard 运行时另行核验监听进程。严格模式可能影响使用本地 TCP 或 UDP 的 MCP、OAuth 回调和应用内通信。普通用户运行 `.\ClaudeGuard.exe --transparent audit-loopback` 可以单独复核规则。
 
 在源码目录运行 [连接检查脚本](scripts/watch-desktop-proxy.ps1) 可观察当前 Guard 对应的本机 TCP 连接。运行日志中的 `reason=handoff` 表示退出后自动重开，`reason=explicit` 表示用户主动启动。
 
@@ -97,11 +99,21 @@ Guard 版本或目标应用变化、摘要缺失或损坏、初始化未完成�
 
 防火墙按程序完整路径限制直连，不对全机浏览器封锁域名。约每 350 毫秒检查进程状态。规则审计不能证明每条连接都经过指定代理。其他本机代理、系统服务代发和升级期间的新路径仍需单独验证。详见[代理正常、故障和恢复测试](docs/WINDOWS_TRANSPARENT.md)。
 
+### Mihomo B 诊断
+
+在安装目录的 `runtime\logs\guard-YYYYMMDD.log` 中搜索 `MihomoB`，按 PID 和时间对照 `Network probe`。只记录内核警告和错误的分类计数，不写入原始消息、节点地址、凭据或请求内容。重复尝试会产生多条警告，计数不代表失败请求数。
+
+- `synSent` 和 `established` 是内核到配置节点的 IPv4 TCP 连接采样数。`sourceInterface=match` 表示采样连接的源地址属于指定网卡。
+- `oldestSynObservedMs` 表示观察到的最长等待时间。`maxSampledDialMs` 是两次采样分别观察到等待和已建立状态的最大间隔，非精确握手耗时。启动阶段约每 200 毫秒采样，稳定后约每秒采样，短连接可能遗漏。
+- `events` 中的 `tcp/connect/refused`、`tcp/connect/timeout` 等仅按内核输出归类。`lastSample` 为最近一次节点采样，无法逐条关联具体请求。端到端 TLS 和首字节时间以探测日志为准。
+
 ## 更新和卸载
 
 安装中断时，重新运行安装包并选择原目录。若提示已存在无策略的 ProxiFyre 服务，请先确认它专供 Guard 使用。拒绝确认会停止恢复。策略已写入但首次启动未完成时，Guard 会复核内容、封锁和服务状态。若授权被拒绝，请先排查并重启 Guard。
 
 升级时重新运行安装包并选择原便携目录。已有 `settings.json` 和 `config.json` 不会被覆盖。旧版如果使用 `%LOCALAPPDATA%\ClaudeGuard`，请先备份，再把个人设置迁到新目录，并核对核心和清理器路径。不要把节点凭据提交到 Git。
+
+如需撤销严格回环限制，请先退出 Guard，在安装目录用管理员 PowerShell 运行 `.\ClaudeGuard.exe --remove-loopback`。命令只清除 Guard 的 WFP 回环子层和规则，下次启动 Guard 将重新安装。请在卸载前执行。
 
 从 Windows「已安装的应用」卸载 Guard 会保留用户数据、常驻防火墙封锁和系统级依赖。**卸载后目标应用仍可能无法直连。** 如需恢复，请先核对每条规则的程序路径及服务归属，再按[卸载说明](docs/WINDOWS_TRANSPARENT.md)处理。
 

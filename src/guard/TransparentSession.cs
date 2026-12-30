@@ -77,6 +77,11 @@ namespace ClaudeGuard
 
         internal static string Execute(string exe, string args, int timeout, string nic)
         {
+            return RunCommand(exe, args, timeout, nic, CancellationToken.None, null);
+        }
+
+        static string RunCommand(string exe, string args, int timeout, string nic, CancellationToken token, Action<int,string> report)
+        {
             var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, exe), args) {
                 CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true
             };
@@ -89,9 +94,13 @@ namespace ClaudeGuard
             using (var p = Process.Start(info))
             {
                 var output = p.StandardOutput.ReadToEndAsync();
-                if (!p.WaitForExit(timeout))
+                var timer = Stopwatch.StartNew();
+                while (!p.WaitForExit(200))
                 {
-                    p.Kill();
+                    if (!token.IsCancellationRequested && timer.ElapsedMilliseconds < timeout) continue;
+                    try { p.Kill(); } catch (InvalidOperationException) { }
+                    token.ThrowIfCancellationRequested();
+                    if (report != null) report(-1, "");
                     throw new InvalidDataException("系统检查超时。");
                 }
                 if (nic != null && (p.ExitCode == 11 || p.ExitCode == 12)) throw new InvalidDataException("无法验证已注册的 Claude Desktop 安装包。");
@@ -103,6 +112,16 @@ namespace ClaudeGuard
                 if (nic != null && p.ExitCode == 5) throw new InvalidDataException("防火墙配置未启用或未使用本地规则，无法保证断网保护。");
                 if (nic != null && p.ExitCode == 6) throw new InvalidDataException("存在旧版临时阻断规则，请先停止旧版守护。");
                 if (nic != null && p.ExitCode == 4) throw new InvalidDataException("请先启动专用 ProxiFyre 服务。");
+                if (report != null)
+                {
+                    bool complete = output.Wait(1000);
+                    string raw = complete ? output.Result : "";
+                    const string marker = "\nCG_TIMES:";
+                    int split = raw.LastIndexOf(marker, StringComparison.Ordinal);
+                    report(complete ? p.ExitCode : -2, split < 0 ? "" : raw.Substring(split + marker.Length));
+                    if (!complete || p.ExitCode != 0) throw new InvalidDataException("出口请求失败。");
+                    return (split < 0 ? raw : raw.Substring(0, split)).Trim();
+                }
                 if (p.ExitCode != 0 || !output.Wait(1000))
                     throw new InvalidDataException(nic == null ? "出口请求失败。" : "请检查配置网卡、旧版防火墙规则和 ProxiFyre 服务。");
                 return output.Result.Trim();
@@ -217,14 +236,13 @@ $s.ProcessId
             try
             {
                 if (firewallWatch != null) firewallWatch.EnsureHealthy();
-                string args = "-q --silent --fail --max-time 8 --proxy socks5h://127.0.0.1:" + cfg.Port + " ";
                 DateTimeOffset before = DateTimeOffset.UtcNow;
-                string response = Execute("curl.exe",args + "--include https://api.ipify.org",11000,null);
+                string response = Request("exit", "https://api.ipify.org", "--fail --include", 12);
                 string ip = TransparentEnvironment.ReadTimedResponse(response,before,DateTimeOffset.UtcNow);
                 string observed = TransparentConfig.CheckExpectedExitIP(ip);
                 if (observed != cfg.ExpectedExitIP) throw new InvalidDataException("实际出口与预期不一致。");
                 if (firewallWatch != null) firewallWatch.EnsureHealthy();
-                string[] region = TransparentEnvironment.VerifyRegion(observed, url => Execute("curl.exe",args + url,11000,null));
+                string[] region = TransparentEnvironment.VerifyRegion(observed, url => Request("region", url, "--fail", 12));
                 if (firewallWatch != null) firewallWatch.EnsureHealthy();
                 return region;
             }
@@ -261,6 +279,7 @@ $s.ProcessId
             // A fresh snapshot must not replace the session's pinned service identity or policy.
             var current = new TransparentSession(cfg);
             current.Inspect(false, true);
+            LoopbackPolicy.Verify(cfg);
             if (!current.available.Contains(activeInterface)) throw new InvalidDataException("当前网卡已断开。");
             if (current.stamp.Targets != stamp.Targets)
                 throw new InvalidDataException("应用版本或文件已更改，正在重新核验防火墙。");
@@ -373,6 +392,7 @@ $s.ProcessId
 
         void StartCore(bool checkOnly)
         {
+            GuardLog.Write("Network order=" + String.Join(",", cfg.Interfaces) + " available=" + String.Join(",", available));
             TryInOrder(available, name =>
             {
                 activeInterface = name;
@@ -390,6 +410,64 @@ $s.ProcessId
             throw new InvalidDataException("配置的网卡均无法通过专用代理联网。");
         }
 
+        // Never log response bodies, headers, raw stderr, or the proxy configuration.
+        internal static string ProbeDetails(int code, string metrics)
+        {
+            string reason;
+            switch (code)
+            {
+                case 0: reason = "ok"; break;
+                case -1: reason = "process-timeout"; break;
+                case -2: reason = "output-timeout"; break;
+                case 5: case 6: reason = "name-resolution"; break;
+                case 7: reason = "local-connect"; break;
+                case 22: reason = "http-error"; break;
+                case 28: reason = "timeout"; break;
+                case 35: reason = "tls-handshake"; break;
+                case 52: reason = "empty-response"; break;
+                case 55: reason = "send"; break;
+                case 56: reason = "receive"; break;
+                case 60: reason = "certificate"; break;
+                case 97: reason = "proxy-handshake"; break;
+                default: reason = "curl-error"; break;
+            }
+            string result = "curl=" + code + " result=" + reason;
+            if (!System.Text.RegularExpressions.Regex.IsMatch(metrics, @"\A[0-9]{3}(?:,[0-9]{1,6}(?:\.[0-9]{1,9})?){4}\z"))
+                return result + " timings=unavailable";
+            var fields = metrics.Split(',');
+            if (code == 28)
+            {
+                // curl reports cumulative milestones, not individual phase durations.
+                Func<int, bool> reached = index => fields[index].Any(ch => ch >= '1' && ch <= '9');
+                result += " lastCompleted=" + (fields[0] != "000" && reached(3) ? "first-byte" : reached(2) ? "tls" :
+                    reached(1) ? "local-tcp" : "none");
+            }
+            return result + " http=" + fields[0] + " localTcpSec=" + fields[1] +
+                " tlsSec=" + fields[2] + " firstByteSec=" + fields[3] + " totalSec=" + fields[4];
+        }
+
+        string Request(string purpose, string url, string flags, int seconds)
+        {
+            cancel.ThrowIfCancellationRequested();
+            string summary = "Network " + purpose + " interface=" + activeInterface + " port=" + cfg.Port +
+                " host=" + new Uri(url).Host + " limitSec=" + seconds;
+            GuardLog.Write(summary + " start");
+            var elapsed = Stopwatch.StartNew();
+            string args = "-q --silent --noproxy \"\" --proxy socks5h://127.0.0.1:" + cfg.Port +
+                " --max-time " + seconds + " " + flags +
+                " --write-out \"\\nCG_TIMES:%{http_code},%{time_connect},%{time_appconnect},%{time_starttransfer},%{time_total}\" " + url;
+            try
+            {
+                return RunCommand("curl.exe", args, seconds * 1000 + 2000, null, cancel,
+                    (code, stats) => GuardLog.Write(summary + " " + ProbeDetails(code, stats) + " elapsedMs=" + elapsed.ElapsedMilliseconds));
+            }
+            catch (System.ComponentModel.Win32Exception e)
+            {
+                GuardLog.Write(summary + " win32=" + e.NativeErrorCode);
+                throw;
+            }
+        }
+
         bool ProxyReachable()
         {
             foreach (var url in new[] { "https://www.microsoft.com/", "https://www.cloudflare.com/" })
@@ -397,7 +475,7 @@ $s.ProcessId
                 cancel.ThrowIfCancellationRequested();
                 try
                 {
-                    Execute("curl.exe", "-q --silent --head --output NUL --max-time 4 --noproxy \"\" --proxy socks5h://127.0.0.1:" + cfg.Port + " " + url, 5500, null);
+                    Request("probe", url, "--head --output NUL", 10);
                     return true;
                 }
                 catch (InvalidDataException) { }
@@ -423,7 +501,7 @@ $s.ProcessId
                             throw new InvalidDataException("Mihomo B 配置检查失败。");
                 }
                 using (var job = new TransparentJob())
-                using (var engine = job.Start(cfg.Core, args, dir))
+                using (var engine = job.StartCore(cfg.Core, args, dir, cfg, activeInterface))
                 {
                     for (int i = 0; i < 60 && !engine.HasExited && !TransparentPorts.Owned(engine.Id, cfg.Port); i++)
                     {
@@ -448,7 +526,7 @@ $s.ProcessId
                         Stage("正在联网验证节点出口 IP、地区和时钟…");
                         region = ExitIP();
                     }
-                    else GuardLog.Write("Exit: previously verified node, local checks only.");
+                    else GuardLog.Write("Exit: cached verification, skipped IP and region queries.");
                     Monitor(engine);
                     cancel.ThrowIfCancellationRequested();
                     if (!checkOnly)

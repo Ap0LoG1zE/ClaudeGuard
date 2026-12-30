@@ -117,6 +117,7 @@ namespace ClaudeGuard
         {
             CancellationToken token = cts.Token;
             var updates = new DesktopUpdate();
+            string wfpAttempt = null;
             IProgress<string> progress = new UiProgress(ui, OnProgress);
             try
             {
@@ -150,6 +151,9 @@ namespace ClaudeGuard
                             Interlocked.Exchange(ref codexRequested, 0);
                             PostUi(delegate { CodexStatus(cfg.AutoCodex ? "未安装" : "未启用"); });
                         }
+                        token.ThrowIfCancellationRequested();
+                        progress.Report("正在核对 WFP 回环白名单…");
+                        LoopbackPolicy.Ensure(cfg, ref wfpAttempt);
                         token.ThrowIfCancellationRequested();
                         AppProxy.Sync(cfg);
                         running = cfg;

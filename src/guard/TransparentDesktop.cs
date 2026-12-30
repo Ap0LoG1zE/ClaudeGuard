@@ -89,7 +89,7 @@ namespace ClaudeGuard
                     else if (args[i] == "--out" && output == null) output = args[i+1];
                     else return 2;
                 }
-                if (!new[] {"validate","prepare","check","start","audit-locks","install-locks"}.Contains(action)) return 2;
+                if (!new[] {"validate","prepare","check","start","audit-locks","install-locks","audit-loopback"}.Contains(action)) return 2;
                 var cfg = TransparentConfig.Parse(Read(config ?? Path.Combine(Root,"settings.json")));
                 message = "离线配置校验通过。未检查安装、服务、网络或出口。";
                 if (action != "validate")
@@ -98,6 +98,11 @@ namespace ClaudeGuard
                     CodexPackage.Discover(cfg);
                     if (action == "audit-locks" || action == "install-locks")
                         message = DesktopUpdate.CheckLocks(cfg, action == "install-locks");
+                    else if (action == "audit-loopback")
+                    {
+                        LoopbackPolicy.Verify(cfg);
+                        message = "WFP 回环白名单核对通过，端口 " + cfg.Port + "。";
+                    }
                     else if (action == "prepare")
                     {
                         Prepare(cfg);
@@ -105,6 +110,11 @@ namespace ClaudeGuard
                     }
                     else
                     {
+                        if (action == "start")
+                        {
+                            string attempted = null;
+                            LoopbackPolicy.Ensure(cfg, ref attempted);
+                        }
                         TransparentSession.Run(cfg, action == "check");
                         message = action == "check" ? "服务、监听端口、环境和代理出口检查通过。" : "防护已退出。";
                     }

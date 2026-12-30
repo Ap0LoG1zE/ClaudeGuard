@@ -22,6 +22,8 @@ namespace ClaudeGuard
         public static int Main(string[] args)
         {
             if (args.Length > 0 && args[0] == "--transparent") return TransparentDesktop.Run(args);
+            if (args.Length > 0 && (args[0] == "--sync-loopback" || args[0] == "--remove-loopback"))
+                return LoopbackPolicy.Command(args);
             string launch = LaunchEvent(args);
             if (args.Length != 0 && launch == null) return 2;
             if (launch != null) GuardLog.CleanupOnStartup();

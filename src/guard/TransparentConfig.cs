@@ -54,6 +54,7 @@ namespace ClaudeGuard
             if (Array.IndexOf(Interfaces, name) < 0) throw new InvalidDataException("网卡未配置。");
             var config = (Dictionary<string, object>)StrictJson.Parse(MihomoJson);
             config["interface-name"] = name;
+            config["log-level"] = "warning";
             return new JavaScriptSerializer().Serialize(config);
         }
         internal string ExpectedExitIP { get; private set; }

@@ -122,6 +122,8 @@ if (Test-OwnedPolicy ($oldPolicy|ConvertTo-Json -Depth 8)) {throw 'Broad exclusi
 $oldPolicy.excludes=@($raw.core,'cmd.exe')
 if (Test-OwnedPolicy ($oldPolicy|ConvertTo-Json -Depth 8)) {throw 'Additional exclusion accepted'}
 if(Test-OwnedPolicy $json.Replace('ChatGPT.exe','Other.exe')){throw 'Foreign policy allowed'}
+if (!(Test-OwnedPolicy ($json -replace '127\.0\.0\.1:\d+', '127.0.0.1:23456'))) {throw 'Valid local port migration rejected'}
+if (Test-OwnedPolicy ($json -replace '127\.0\.0\.1:\d+', '127.0.0.1:65536')) {throw 'Invalid local port accepted'}
 if(Test-OwnedPolicy $json.Replace('127.0.0.1','127.0.0.2')){throw 'Endpoint mismatch allowed'}
 $raw|Add-Member -NotePropertyName protectCodex -NotePropertyValue $false
 $raw|Add-Member -NotePropertyName protectClaudeCode -NotePropertyValue $false
