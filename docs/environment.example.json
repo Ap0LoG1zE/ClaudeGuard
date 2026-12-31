@@ -1,0 +1,9 @@
+{
+  "allowedCountries": ["US"],
+  "allowedRegions": ["Oregon"],
+  "expectedTimeZoneCheck": true,
+  "expectedTimeZoneId": "Pacific Standard Time",
+  "pythonExe": "",
+  "sanitizerScript": "",
+  "allowUnsupportedPassThrough": false
+}

@@ -1,3 +1,4 @@
+﻿param()
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
@@ -6,7 +7,7 @@ if (-not (Test-Path $csc)) { throw 'csc.exe (.NET Framework 4.x) not found' }
 
 $bin = Join-Path $root 'bin'
 New-Item -ItemType Directory -Force $bin | Out-Null
-$refs = @('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Web.Extensions.dll', 'Microsoft.CSharp.dll') |
+$refs = @('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Web.Extensions.dll', 'System.Management.dll', 'Microsoft.CSharp.dll') |
     ForEach-Object { '/reference:' + $_ }
 $sources = Get-ChildItem (Join-Path $root 'src\guard') -Filter *.cs | ForEach-Object FullName
 $icon = Join-Path $root 'assets\claude-white.ico'
@@ -25,14 +26,3 @@ $exePath = Join-Path $bin 'ClaudeGuard.exe'
 & $csc /nologo /target:winexe /optimize+ /codepage:65001 "/out:$exePath" @refs @sources $iconArg @resourceArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Host 'Built bin\ClaudeGuard.exe'
-
-$cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert -ErrorAction SilentlyContinue |
-    Where-Object { $_.Subject -eq 'CN=Ap0LoG1zE' -and $_.HasPrivateKey } |
-    Select-Object -First 1
-if ($cert) {
-    $sig = Set-AuthenticodeSignature -FilePath $exePath -Certificate $cert -HashAlgorithm SHA256 -TimestampServer 'http://timestamp.digicert.com'
-    if ($sig.Status -ne 'Valid') { throw ('代码签名失败: ' + $sig.Status + ' ' + $sig.StatusMessage) }
-    Write-Host ('Signed bin\ClaudeGuard.exe thumbprint=' + $cert.Thumbprint)
-} else {
-    Write-Warning '当前用户证书存储没有 CN=Ap0LoG1zE 代码签名私钥，输出为未签名文件。'
-}

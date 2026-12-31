@@ -10,7 +10,7 @@ mkdir -p "$base" "$cfg" "$apps" "$HOME/.local/bin"
 cc -Wall -Wextra -O2 restrict.c -o "$base/restrict"
 python3 -m venv "$base/venv"
 "$base/venv/bin/python" -m pip install --only-binary=:all: pypdf==7.4.2
-cp -r diagnostics.py transparent.py ports.py runtime.py clients.py console_bridge.py unmanaged.py browser.py bridge.py strict_node.py uploads.py stack.py signals.py tray.py icons ../THIRD_PARTY_NOTICES-*.txt config.example.json health.py supervisor.py guard.py probe.py ../src/{sanitize_uploads.py,claudeguard_sanitize} ../LICENSE "$base/"
+cp -r diagnostics.py transparent.py ports.py runtime.py clients.py console_bridge.py unmanaged.py browser.py bridge.py strict_node.py uploads.py stack.py signals.py tray.py icons ../docs/third-party/THIRD_PARTY_NOTICES-*.txt config.example.json health.py supervisor.py guard.py probe.py ../src/{sanitize_uploads.py,claudeguard_sanitize} ../LICENSE "$base/"
 if [[ ! -e "$cfg/config.json" ]]; then cp config.example.json "$cfg/config.json"; fi
 cat > "$HOME/.local/bin/claude-guard" <<'EOF'
 #!/bin/bash
