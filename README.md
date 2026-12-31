@@ -1,8 +1,8 @@
 # ClaudeGuard 0.3.9
 
-Windows 托盘工具，为 Claude Desktop 提供专用代理、按程序生效的常驻出站封锁和启动前环境检查。也支持 Codex、Claude Code 和上传文件元数据清理。
+ClaudeGuard 让 Claude 和 Codex 使用单独的代理。代理断开时，它会阻止受保护的程序直接联网。Windows 版还可以在上传前清除文件里的作者、位置等信息。
 
-**[下载 Windows x64 安装包](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.9/ClaudeGuard-0.3.9-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.3.9) · [环境配置 Skill](skills/claude-local-env/SKILL.md) · [Ubuntu 版](ubuntu/README.md)
+**[下载 Windows x64 安装包](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.9/ClaudeGuard-0.3.9-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.3.9) · [让 AI 帮你配置](skills/claude-local-env/SKILL.md) · [Ubuntu 版安装说明](https://github.com/Ap0LoG1zE/ClaudeGuard/blob/beb6fa2af4224e96a4fb8aa6b81d2ef13728f270/ubuntu/README.md)
 
 [部署流程图](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.3.9/deployment.png) · [故障排查](docs/TROUBLESHOOTING.md) · [启动与退出说明](docs/WINDOWS_TRANSPARENT.md#从启动到退出)
 
@@ -129,16 +129,16 @@ powershell -NoProfile -File tests/test_startup_alignment.ps1
 
 安装包输出到 `dist`。在已安装兼容专用服务的测试机上可运行 `pwsh -File tests/test_setup.ps1` 验证安装和升级。该测试联网下载 Mihomo，不安装系统服务。其他测试见 [tests](tests)。
 
-## 许可
+## 使用许可
 
-Copyright (c) 2026 Ap0LoG1zE
+**个人可以免费使用、修改和分享。禁止商用。** ClaudeGuard 自有代码和文档适用[《ClaudeGuard 非商业许可 1.0》](LICENSE)。
 
-ClaudeGuard 自有代码和文档采用[自定义非商业许可 MIT-FC-NC 1.0](LICENSE)，源码公开，**禁止商业用途**。
-
-- 允许个人学习、非商业研究、修改和免费分享。分发源码或二进制文件时须附完整许可、版权和第三方声明，标明修改，并保留非商业限制及第 2 节的排除条款。
-- 禁止倒卖、捆绑付费产品、收费代装或托管，以及用于企业内部商业运营或有偿客户项目。免费提供也可能属于商业用途。
-- 第 2 节沿用 MIT-FC 对 Anthropic 等主体的限制。独立用户可为自己的非商业目的选择开发工具，具体以许可全文为准。
+- **分享时**，请附上完整许可、版权和第三方声明。改过的地方要注明，原有使用限制也要保留。
+- 倒卖软件、收费代装或托管、捆绑付费产品、用于公司业务或替客户做付费项目。这些都算商用，即使软件本身免费也不允许。
+- **使用 AI 工具**时，个人可以为自己的非商业项目选择工具。许可第 2 节对 Anthropic 及相关主体另有限制。
 
 此前按 [MIT](docs/third-party/THIRD_PARTY_NOTICES-ClaudeGuard-MIT.txt) 发布的版本仍按原许可使用。单独标注许可的文件和第三方内容沿用各自条款。
 
 [ProxiFyre](https://github.com/wiresock/proxifyre)、[Mihomo](https://github.com/MetaCubeX/mihomo)、Python 和清理依赖遵循各自许可。环境检查和清理规则来源见 [FuckClaude 致谢](docs/third-party/THIRD_PARTY_NOTICES-FuckClaude.txt) 与 [Claude-Cage 致谢](docs/third-party/THIRD_PARTY_NOTICES-ClaudeCage.txt)。本项目与 Anthropic、OpenAI 无关联。
+
+Copyright (c) 2026 Ap0LoG1zE
