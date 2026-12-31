@@ -131,4 +131,14 @@ powershell -NoProfile -File tests/test_startup_alignment.ps1
 
 ## 许可
 
-项目采用 [MIT](LICENSE)。[ProxiFyre](https://github.com/wiresock/proxifyre)、[Mihomo](https://github.com/MetaCubeX/mihomo)、Python 和清理依赖遵循各自许可。环境检查和清理规则来源见 [FuckClaude 致谢](docs/third-party/THIRD_PARTY_NOTICES-FuckClaude.txt) 与 [Claude-Cage 致谢](docs/third-party/THIRD_PARTY_NOTICES-ClaudeCage.txt)。本项目与 Anthropic、OpenAI 无关联。
+Copyright (c) 2026 Ap0LoG1zE
+
+ClaudeGuard 自有代码和文档采用[自定义非商业许可 MIT-FC-NC 1.0](LICENSE)，源码公开，**禁止商业用途**。
+
+- 允许个人学习、非商业研究、修改和免费分享。分发源码或二进制文件时须附完整许可、版权和第三方声明，标明修改，并保留非商业限制及第 2 节的排除条款。
+- 禁止倒卖、捆绑付费产品、收费代装或托管，以及用于企业内部商业运营或有偿客户项目。免费提供也可能属于商业用途。
+- 第 2 节沿用 MIT-FC 对 Anthropic 等主体的限制。独立用户可为自己的非商业目的选择开发工具，具体以许可全文为准。
+
+此前按 [MIT](docs/third-party/THIRD_PARTY_NOTICES-ClaudeGuard-MIT.txt) 发布的版本仍按原许可使用。单独标注许可的文件和第三方内容沿用各自条款。
+
+[ProxiFyre](https://github.com/wiresock/proxifyre)、[Mihomo](https://github.com/MetaCubeX/mihomo)、Python 和清理依赖遵循各自许可。环境检查和清理规则来源见 [FuckClaude 致谢](docs/third-party/THIRD_PARTY_NOTICES-FuckClaude.txt) 与 [Claude-Cage 致谢](docs/third-party/THIRD_PARTY_NOTICES-ClaudeCage.txt)。本项目与 Anthropic、OpenAI 无关联。
