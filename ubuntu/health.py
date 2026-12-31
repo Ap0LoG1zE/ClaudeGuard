@@ -30,6 +30,11 @@ def validate(values):
             isinstance(v, list) and not all(isinstance(i, str) and i.strip() for i in v)
         ):
             raise ValueError(f"配置类型不正确 {k}")
+    from ports import parse as port_rules
+    port_rules(cfg["local_ports"],cfg["proxy_port"])
+    from region.policy import PORT
+    if not cfg["strict_node"] and cfg["proxy_port"] == PORT:
+        raise ValueError("代理端口与 Desktop 专用端口冲突")
     for k, low, high in [
         ("proxy_port", 1, 65535),
         ("poll_seconds", 0.5, 10),

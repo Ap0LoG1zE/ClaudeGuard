@@ -51,3 +51,37 @@ class PanelTest(unittest.TestCase):
         for client in ('desktop','code'):
             rows = {'phase':'returned',client:('保护未确认','warn')}
             self.assertEqual(panel.home_state(rows,True,False)[0],'error')
+
+    def test_route_block(self):
+        detail='系统 TUN 出口为 JP。允许的出口为 US。'
+        view=panel.home_state({'phase':'idle','reason':detail},False,False)
+        self.assertEqual(view[2],detail)
+        view=panel.home_state({'phase':'idle','ready':True},False,detail)
+        self.assertIn('已恢复',view[2])
+
+    @patch('panel.sc.mark')
+    @patch('panel.sc.test')
+    @patch('panel.subprocess.run')
+    def test_linked_switch(self, run, test, mark):
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as d:
+            flag = panel.Path(d)/'linked'
+            backup = panel.Path(d)/'original.json'
+            with patch.object(panel,'LINK_REGION',flag), patch.multiple(panel.sr,
+                    BACKUP=backup, chrome_closed=lambda:None, check_clients=lambda:None):
+                panel.prepare('a')
+                run.assert_not_called()
+                flag.touch()
+                mark.reset_mock()
+                test.side_effect = RuntimeError('network')
+                with self.assertRaises(RuntimeError):
+                    panel.prepare('a')
+                mark.assert_not_called()
+                run.assert_not_called()
+                test.side_effect = None
+                run.side_effect = lambda *a,**kw: backup.touch()
+                panel.prepare('a')
+                mark.assert_called_once()
+                self.assertEqual(run.call_args.args[0][-1], 'on')
+                panel.prepare('b')
+                run.assert_called_once()

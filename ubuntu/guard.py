@@ -12,29 +12,23 @@ import tempfile
 import uuid
 from pathlib import Path
 
-from bridge import Gate, relay
+from bridge import Gate
+import transparent
+import console_bridge
+import clients
+from contextlib import asynccontextmanager
+import ports
 from health import LOCAL, ROOT, load, status, verify, write
 from supervisor import UNIT, ctl, monitor, ready, supervise
+from region.policy import PORT, installed, verified as policy_installed
 
-PORT = 17897
 PROXY = f"http://{LOCAL}:{PORT}"
 
 
 def report(message):
     print(message, file=sys.stderr, flush=True)
     if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
-        subprocess.run(["notify-send", "ClaudeGuard", message], check=False)
-
-
-async def inside(path, command):
-    async def forward(reader, writer):
-        await relay(reader, writer, lambda: aio.open_unix_connection(path))
-
-    server = await aio.start_server(forward, LOCAL, PORT)
-    async with server:
-        env = proxy_env(PROXY)
-        proc = await aio.create_subprocess_exec(*command, env=env)
-        return await proc.wait()
+        subprocess.run(["notify-send", "ClaudeGuard for Ubuntu", message], check=False)
 
 
 def proxy_env(url):
@@ -49,13 +43,28 @@ def proxy_env(url):
     return env
 
 
-async def launch(config, command, desktop=False, browser_profile=None):
+@asynccontextmanager
+async def aio_safe_terminal(size):
+    with console_bridge.forward(size):
+        yield
+
+
+async def launch(config, command, desktop=False, browser_profile=None, app=""):
+    profile = clients.codex_profile() if app in ('codex','codex-desktop') else None
+    if profile:
+        if not config['strict_node']:
+            raise RuntimeError('Codex 专属配置要求独立节点')
+        if not clients.matches_exit(profile,status().get('routes',{}).get('proxy',{})):
+            raise RuntimeError('专属出口与 codex-env.json 不符或缺少地区信息，已取消启动')
+        if desktop:
+            command = [*command,'--lang='+profile['language']]
     gate = Gate(config["proxy_port"], config["strict_node"])
     with tempfile.TemporaryDirectory(
         prefix="cg-", dir=os.getenv("XDG_RUNTIME_DIR")
     ) as tmp:
         unit = "claudeguard-" + uuid.uuid4().hex + ".scope"
         path = tmp + "/proxy"
+        terminal = None
         if browser_profile is not None:
             from browser import sandbox
 
@@ -70,47 +79,30 @@ async def launch(config, command, desktop=False, browser_profile=None):
                 *child,
             ]
             env = None
-        elif desktop:
-            if (
-                config["strict_node"]
-                and not Path("/run/claude-guard-lock.active").exists()
-            ):
-                raise RuntimeError("严格桌面模式要求系统直连锁")
-            server = await aio.start_server(
-                gate.accept,
-                LOCAL,
-                PORT if config["strict_node"] and command[0] == "claude-desktop" else 0,
-            )
+        elif not (desktop and Path(command[0]).name.startswith("microsoft-edge")):
+            if config["strict_node"] and not policy_installed():
+                raise RuntimeError("严格模式要求新版系统锁，请运行 claude-guard policy audit")
+            server = await aio.start_unix_server(gate.accept, path)
+            if desktop and command[0] != sys.executable:
+                command = [*command, "--proxy-server=" + PROXY]
+            if not desktop and os.isatty(0) and os.isatty(1):
+                terminal = Path(tmp)/"winsize"
+                command = ["/usr/bin/python3","-I",str(ROOT/"console_bridge.py"),str(terminal),*command]
+            child_env = proxy_env(PROXY)
+            if profile:
+                child_env = clients.codex_environment(profile, child_env)
+            args = transparent.sandbox(path, command, app, child_env, unit)
+            env = None
+        else:
+            if config["strict_node"] and not policy_installed():
+                raise RuntimeError("请运行 claude-guard policy repair")
+            server = await aio.start_server(gate.accept, LOCAL, 0)
             port = server.sockets[0].getsockname()[1]
             url = f"http://{LOCAL}:{port}"
-            if command[0] == "claude-desktop" or Path(command[0]).name.startswith(
-                "microsoft-edge"
-            ):
-                command.append("--proxy-server=" + url)
+            command.append("--proxy-server=" + url)
             args = [ROOT / "restrict", str(port), *command]
             env = proxy_env(url)
-        else:
-            server = await aio.start_unix_server(gate.accept, path)
-            args = [
-                "bwrap",
-                "--die-with-parent",
-                "--unshare-net",
-                "--bind",
-                "/",
-                "/",
-                "--dev-bind",
-                "/dev",
-                "/dev",
-                "--proc",
-                "/proc",
-                sys.executable,
-                str(Path(__file__).resolve()),
-                "_inside",
-                path,
-                *command,
-            ]
-            env = None
-        async with server:
+        async with server, ports.active(path,app), aio_safe_terminal(terminal):
             gate.switch(True)
             proc = await aio.create_subprocess_exec(
                 "systemd-run",
@@ -123,7 +115,7 @@ async def launch(config, command, desktop=False, browser_profile=None):
                 *args,
                 env=env,
             )
-            watch = aio.create_task(monitor(config, gate, unit))
+            watch = aio.create_task(monitor(config, gate, unit, codex_profile=profile, require_lock=bool(browser_profile is None and config["strict_node"])))
             end = aio.create_task(proc.wait())
             try:
                 await aio.wait([watch, end], return_when=aio.FIRST_COMPLETED)
@@ -168,14 +160,44 @@ def desktop_busy(profile):
 
 
 async def main(mode="desktop", *args):
+    if mode == "policy":
+        if len(args)!=1 or args[0] not in ("apply","audit","repair","remove"):
+            raise ValueError("policy apply | audit | repair | remove")
+        if args[0] in ("apply","repair","remove"):
+            from unmanaged import scan
+            from supervisor import managed_sessions
+            if scan() or managed_sessions():
+                raise RuntimeError("请保存工作并退出 Claude、Codex 和受管会话后再更改规则")
+        if args[0] in ("apply","repair"):
+            ctl("start","claudeguard.slice")
+        helper = Path("/usr/lib/claude-guard/policy_admin.py")
+        if not helper.is_file():
+            raise RuntimeError("系统策略管理需要安装新版 DEB")
+        result = subprocess.run(["/usr/bin/pkexec",str(helper),args[0],str(os.getuid())])
+        return result.returncode
+    if mode == "entries":
+        if args not in (("on",),("off",)):
+            raise ValueError("entries on | off")
+        enable = args[0]=="on"
+        if not enable:
+            ctl("disable","--now","region-claude-menu.path","claude-guard-watch.service")
+        subprocess.run(["/usr/bin/python3", str(ROOT/"region/desktop_entry.py"),
+                        "integrate" if enable else "restore-entries"],check=True)
+        if enable:
+            ctl("enable","--now","region-claude-menu.path","claude-guard-watch.service")
+        return 0
     if mode == "panel":
         os.execv("/usr/bin/python3", ["python3", str(ROOT / "region/panel.py"), *args])
+    if mode == "diagnose":
+        os.execv("/usr/bin/python3", ["python3", str(ROOT / "diagnostics.py")])
     if mode == "nodes":
         os.execv("/usr/bin/python3", ["python3", str(ROOT / "strict_node.py"), "keys"])
     if mode in ("help", "--help", "-h"):
-        print("""claude-guard desktop | code [ARGS] | browser [score] | edge | node [ARGS] | run COMMAND [ARGS]
+        print("""claude-guard policy apply|audit|repair|remove
+claude-guard entries on|off | codex-desktop | codex [ARGS]
+claude-guard desktop | code [ARGS] | browser [score] | edge | node [ARGS] | run COMMAND [ARGS]
 claude-guard panel | tray | stack-only | stack | settings | details | signals | nodes
-claude-guard check [--out PATH] | test | status | refresh | stop | unblock
+claude-guard diagnose | check [--out PATH] | test | status | refresh | stop | unblock
 claude-guard clean [FILES...] | folder | inbox | open {inbox,cleaned,originals,quarantine,reports,log}""")
         return 0
     if mode == "node":
@@ -202,8 +224,6 @@ claude-guard clean [FILES...] | folder | inbox | open {inbox,cleaned,originals,q
     if mode == "stop":
         ctl("stop", UNIT)
         return 0
-    if mode == "_inside":
-        return await inside(args[0], args[1:])
     if mode in ("stack", "stack-only"):
         from stack import start
 
@@ -240,9 +260,13 @@ claude-guard clean [FILES...] | folder | inbox | open {inbox,cleaned,originals,q
     if mode == "refresh":
         ctl("reload-or-restart", UNIT)
         return 0
-    if mode not in ("check", "desktop", "code", "test", "run", "edge", "browser"):
+    if mode not in ("check", "desktop", "code", "codex", "codex-desktop", "test", "run", "edge", "browser"):
         raise ValueError("未知命令")
     config = load()
+    if mode in ("desktop","codex-desktop","code","codex"):
+        from unmanaged import scan, NAMES
+        if mode in scan():
+            raise RuntimeError("请先保存工作并完全退出未受管的 "+NAMES[mode]+"，再通过 Guard 启动")
     if mode == "check":
         routes = await verify(config | {"auto_fix_timezone": False})
         if args:
@@ -261,6 +285,16 @@ claude-guard clean [FILES...] | folder | inbox | open {inbox,cleaned,originals,q
         if not config["strict_node"]:
             raise RuntimeError("隔离浏览器要求先配置 strict_node")
     await ready()
+    if config["strict_node"] and mode!="browser" and installed():
+        # At login the slice may have been recreated since the last timer run.
+        for _ in range(30):
+            if policy_installed():
+                break
+            await aio.sleep(0.5)
+        if not policy_installed():
+            raise RuntimeError("系统策略核验未通过，请运行 claude-guard policy repair")
+        if not status()["healthy"]:
+            raise RuntimeError("等待系统核验期间网络状态发生变化")
     if load() != config:
         raise RuntimeError("配置已变更，请重新启动")
     if mode == "browser":
@@ -274,8 +308,13 @@ claude-guard clean [FILES...] | folder | inbox | open {inbox,cleaned,originals,q
                     "请先关闭已运行的隔离浏览器，或在其中打开新标签页"
                 ) from None
             return await launch(config, [url], browser_profile=base / "home")
+    def has_managed_instance(kind):
+        from region.session_check import applications
+        from supervisor import managed_sessions
+        return applications(managed_sessions(),True)[kind][1]=="good"
+
     if mode == "desktop":
-        if desktop_busy(Path.home() / ".config/Claude"):
+        if not has_managed_instance(mode) and desktop_busy(Path.home() / ".config/Claude"):
             raise RuntimeError("请先完全退出正在运行的 Claude Desktop")
         command = ["claude-desktop", "--disable-setuid-sandbox"]
         command.extend(
@@ -285,6 +324,11 @@ claude-guard clean [FILES...] | folder | inbox | open {inbox,cleaned,originals,q
             or Path(arg).is_file()
             and not arg.startswith("-")
         )
+    elif mode in ("codex", "codex-desktop"):
+        from clients import codex_command
+        if mode == "codex-desktop" and not has_managed_instance(mode) and desktop_busy(Path.home()/".config/Codex"):
+            raise RuntimeError("请保存工作，完全退出 Codex 桌面版，再点击原图标")
+        command = codex_command(mode == "codex-desktop",args)
     elif mode == "edge":
         edge = shutil.which("microsoft-edge") or shutil.which("microsoft-edge-stable")
         if not edge:
@@ -312,7 +356,8 @@ claude-guard clean [FILES...] | folder | inbox | open {inbox,cleaned,originals,q
         if result:
             return result
         command.append("desktop")
-    return await launch(config, command, mode not in ("code", "run"))
+    return await launch(config, command, mode not in ("code", "codex", "run"),
+                        app=mode if mode in ("desktop","code","codex","codex-desktop") else "")
 
 
 if __name__ == "__main__":

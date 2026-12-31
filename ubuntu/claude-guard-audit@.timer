@@ -1,0 +1,8 @@
+[Unit]
+Description=Periodic ClaudeGuard policy checks for UID %i
+[Timer]
+OnBootSec=10
+OnUnitInactiveSec=10
+AccuracySec=1
+[Install]
+WantedBy=timers.target

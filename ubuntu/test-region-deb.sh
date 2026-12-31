@@ -58,21 +58,31 @@ claude_menu="$region/claude-menu"
 desktop_file="$root/usr/share/applications/io.github.ClaudeGuard.RegionPanel.desktop"
 login_service="$root/usr/lib/systemd/user/region-login.service"
 
-for f in "$panel" "$system_region" "$desktop_entry" "$code_check" \
+for f in "$panel" "$system_region" "$desktop_entry" "$code_check" "$region/policy.py" "$region/../diagnostics.py" \
          "$claude_menu" "$desktop_file" "$login_service"; do
     [ -f "$f" ] || fail "缺少文件: ${f#"$root"}"
 done
 [ -x "$claude_menu" ] || fail "claude-menu 不可执行: ${claude_menu#"$root"}"
+for item in runtime transparent ports clients unmanaged console_bridge policy_admin; do
+    test -f "$region/../$item.py" || fail "缺少 $item.py"
+done
+test -x "$region/../policy_admin.py"
+test -x "$region/codex-menu"
+test -f "$root/usr/lib/systemd/user/claude-guard-watch.service"
+for suffix in timer service; do
+    test -f "$root/usr/lib/systemd/system/claude-guard-audit@.$suffix"
+    test ! -f "$root/usr/lib/systemd/user/claude-guard-audit@.$suffix"
+done
 icon=io.github.ClaudeGuard.RegionPanel
 cmp "$root/usr/lib/claude-guard/icons/$icon.svg" "$root/usr/share/icons/hicolor/scalable/apps/$icon.svg"
 entries=("$root"/usr/share/applications/*.desktop)
 [ "${#entries[@]}" -eq 1 ] || fail "应当只有一个应用入口"
 grep -Fxq "Icon=$icon" "$desktop_file" || fail "应用图标不一致"
-grep -Fxq 'Name=ClaudeGuard' "$desktop_file" || fail "应用名称不一致"
+grep -Fxq 'Name=ClaudeGuard for Ubuntu' "$desktop_file" || fail "应用名称不一致"
 pass "文件齐全且 claude-menu 可执行"
 
 # 3. 新增文件不得包含硬编码个人 /home/ 路径
-new_files=("$panel" "$system_region" "$desktop_entry" "$code_check" \
+new_files=("$panel" "$system_region" "$desktop_entry" "$code_check" "$region/policy.py" "$region/../diagnostics.py" \
            "$claude_menu" "$desktop_file" "$login_service")
 if hits=$(grep -R -n -F -- "/home/" "${new_files[@]}" 2>/dev/null); then
     echo "$hits" >&2

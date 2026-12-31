@@ -1,0 +1,5 @@
+#!/bin/sh
+case "$0" in
+    /usr/lib/claude-guard/*) exec /usr/bin/claude-guard codex-desktop "$@" ;;
+    *) exec "$HOME/.local/bin/claude-guard" codex-desktop "$@" ;;
+esac

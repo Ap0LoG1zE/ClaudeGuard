@@ -1,6 +1,7 @@
 """One per-user network supervisor. Never signal other users or reused PIDs."""
 
 import asyncio as aio
+import clients
 import json
 import logging
 import os
@@ -11,6 +12,7 @@ import time
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
 
+from region.policy import verified as policy_installed
 from health import CONFIG, STATE, egress, load, local, status, timezone, write
 
 UNIT = "claude-guard.service"
@@ -37,9 +39,6 @@ def managed_sessions():
             continue
     return items
 
-
-def policy_installed():
-    return Path("/run/claude-guard-lock.active").exists()
 
 
 def discover():
@@ -177,7 +176,7 @@ def notify(msg):
     logging.info(msg)
     if os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY"):
         try:
-            subprocess.run(["notify-send", "ClaudeGuard", msg], check=False, timeout=2)
+            subprocess.run(["notify-send", "ClaudeGuard for Ubuntu", msg], check=False, timeout=2)
         except ERRORS:
             pass
 
@@ -260,7 +259,7 @@ async def supervise():
             if healthy:
                 processes.resume()
             elif cfg:
-                processes.scan(cfg)
+                processes.scan(cfg | {"watch_claude": False} if policy_installed() else cfg)
             state = "healthy" if healthy else ("checking" if probe else "blocked")
             data = {
                 "state": state,
@@ -308,16 +307,19 @@ async def supervise():
 
 
 async def ready():
-    load()
+    cfg = load()
     await aio.to_thread(ctl, "start", UNIT)
-    for _ in range(150):
+    for attempt in range(150):
         try:
             d = status()
             if d.get("config_version") == CONFIG.stat().st_mtime_ns:
                 if d["healthy"]:
                     return d
                 if d["state"] == "blocked":
-                    raise RuntimeError(d["reason"])
+                    # The user service and the pinned proxy start concurrently.
+                    if not (cfg["strict_node"] and attempt<16 and
+                            d["reason"].startswith(("[Errno 2]", "[Errno 111]"))):
+                        raise RuntimeError(d["reason"])
         except (FileNotFoundError, json.JSONDecodeError):
             pass
         except RuntimeError as exc:
@@ -327,7 +329,7 @@ async def ready():
     raise RuntimeError("守护启动超时")
 
 
-async def monitor(cfg, gate, unit):
+async def monitor(cfg, gate, unit, *, require_lock=False, codex_profile=None):
     frozen = False
     try:
         while True:
@@ -338,6 +340,9 @@ async def monitor(cfg, gate, unit):
                     and data.get("config_version") == CONFIG.stat().st_mtime_ns
                     and (fresh := load())["proxy_port"] == cfg["proxy_port"]
                     and fresh["strict_node"] == cfg["strict_node"]
+                    and (not require_lock or policy_installed())
+                    and (codex_profile is None or clients.matches_exit(
+                        codex_profile, data.get('routes',{}).get('proxy',{})))
                 )
             except ERRORS:
                 ok = False

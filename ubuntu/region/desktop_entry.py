@@ -73,13 +73,22 @@ def login():
             launch()
             return
         time.sleep(2)
-    raise RuntimeError('ClaudeGuard 尚未通过检查，请在系统区域切换中查看网络状态。')
+    raise RuntimeError('ClaudeGuard for Ubuntu 尚未通过检查，请在系统区域切换中查看网络状态。')
 
 
 if __name__ == '__main__':
+    import entries
     if sys.argv[1:] == ['fix']:
-        fix_entry()
+        if (entries.STATE/'enabled').exists():
+            entries.sync(True)
+        else:
+            fix_entry()
+    elif sys.argv[1:] == ['integrate']:
+        entries.configure(True)
+    elif sys.argv[1:] == ['restore-entries']:
+        entries.configure(False)
     elif sys.argv[1:] == ['undo']:
+        entries.configure(False)
         undo()
     elif sys.argv[1:] == ['login']:
         try:

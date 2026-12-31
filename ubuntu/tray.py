@@ -73,7 +73,7 @@ def details(d):
             "系统时区    " + d.get("timezone", "—"),
             "BPF 系统直连锁    "
             + (
-                "有加载标记，详见管理员状态"
+                "已记录 127.0.0.1:17897，详见管理员状态"
                 if d.get("policy_installed")
                 else "未检测到标记"
             ),
@@ -92,7 +92,7 @@ def details(d):
 def panel(mode):
     editable = mode == "settings"
     window = Gtk.Window(
-        title="ClaudeGuard  ·  "
+        title="ClaudeGuard for Ubuntu  ·  "
         + {"details": "状态", "settings": "设置", "signals": "环境诊断"}[mode]
     )
     window.set_default_size(640, 520)
@@ -164,11 +164,13 @@ def tray():
     indicator.set_icon_theme_path(str(ROOT / "icons"))
     indicator.set_status(Indicator.IndicatorStatus.ACTIVE)
     menu = Gtk.Menu()
-    title = Gtk.MenuItem(label="ClaudeGuard")
+    title = Gtk.MenuItem(label="ClaudeGuard for Ubuntu")
     title.set_sensitive(False)
     menu.append(title)
     for label, args in [
+        ("保护面板与网络诊断", ["panel"]),
         ("启动 Claude 桌面版", ["desktop"]),
+        ("启动 Codex 桌面版", ["codex-desktop"]),
         ("启动隔离 Chrome", ["browser"]),
         ("在隔离 Chrome 中测评", ["browser", "score"]),
         ("启动独立 Edge", ["edge"]),
@@ -203,7 +205,7 @@ def tray():
     def update():
         d = read()
         state = d["state"]
-        title.set_label("ClaudeGuard   ·   " + LABELS[state])
+        title.set_label("ClaudeGuard for Ubuntu   ·   " + LABELS[state])
         icon = "io.github.ClaudeGuard.RegionPanel" if state == "healthy" else "cg-" + state
         indicator.set_icon_full(icon, LABELS[state])
         return True

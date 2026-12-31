@@ -1,6 +1,7 @@
 {
   "strict_node": "",
   "proxy_port": 7897,
+  "local_ports": [],
   "tun": "Mihomo",
   "require_system_proxy": false,
   "forbid_global_ipv6": true,

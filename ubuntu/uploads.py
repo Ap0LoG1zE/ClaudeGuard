@@ -98,7 +98,7 @@ def watch():
             if result:
                 print(result[0], flush=True)
                 subprocess.run(
-                    ["notify-send", "ClaudeGuard", result[0]], check=False, timeout=3
+                    ["notify-send", "ClaudeGuard for Ubuntu", result[0]], check=False, timeout=3
                 )
             delay = load()["inbox_seconds"]
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:

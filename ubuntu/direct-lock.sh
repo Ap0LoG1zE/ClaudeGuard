@@ -1,36 +1,52 @@
 #!/bin/bash
-# Root only. This script never edits vendor profiles or the global firewall.
+# Staged replacement keeps the old links pinned until both replacements attach.
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 cd "$(dirname "$0")"
 pins=/sys/fs/bpf/claudeguard
+marker=/run/claude-guard-lock.active
+receipt=/run/claude-guard-lock.links
 status(){
     local link info
-    for link in cg_connect cg_create; do
-        # Some bpftool builds return 255 even after successfully printing a link.
-        info=$(bpftool -j link show pinned "$pins/$link" || true)
+    for link in cg_connect cg_create cg_fork; do
+        info=$(bpftool -j link show pinned "$1/$link" || true)
         [[ "$info" == *'"prog_type":"lsm"'* ]] || return 1
         echo "$link $info"
     done
 }
-remove(){
-    for link in cg_connect cg_create; do
-        if [ -e "$pins/$link" ]; then unlink "$pins/$link"; fi
+clean(){
+    local link
+    for link in cg_connect cg_create cg_fork; do
+        if [ -e "$1/$link" ]; then unlink "$1/$link"; fi
     done
-    if [ -d "$pins" ]; then rmdir "$pins"; fi
-    if [ -f /run/claude-guard-lock.active ]; then unlink /run/claude-guard-lock.active; fi
+    if [ -d "$1" ]; then rmdir "$1"; fi
+}
+fingerprint(){
+    sha256sum direct-lock.bpf.o || return 1
+    status "$pins"
 }
 case "${1:-status}" in
-    apply)
+    apply|replace)
         grep -qw bpf /sys/kernel/security/lsm
         test -e /sys/kernel/btf/vmlinux
-        test ! -e "$pins" || { echo "策略目录已存在，请先检查"; exit 1; }
-        if ! bpftool prog loadall direct-lock.bpf.o "$pins" autoattach || ! status; then
-            remove
+        stage=/sys/fs/bpf/claudeguard_next
+        clean "$stage"
+        if ! bpftool prog loadall direct-lock.bpf.o "$stage" autoattach || ! status "$stage"; then
+            clean "$stage"
             exit 1
         fi
-        touch /run/claude-guard-lock.active ;;
-    status) status ;;
-    remove) remove ;;
-    *) echo "apply | status | remove"; exit 2 ;;
+        clean "$pins"
+        mv "$stage" "$pins"
+        fingerprint > "$receipt"
+        echo 'v2 tcp4:127.0.0.1:17897' > "$marker"
+        chmod 644 "$marker" ;;
+    status) status "$pins" ;;
+    audit)
+        grep -Fxq 'v2 tcp4:127.0.0.1:17897' "$marker"
+        fingerprint | cmp - "$receipt" ;;
+    remove)
+        clean "$pins"
+        clean /sys/fs/bpf/claudeguard_next
+        rm -f "$marker" "$receipt" ;;
+    *) exit 2 ;;
 esac

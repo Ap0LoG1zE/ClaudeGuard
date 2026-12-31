@@ -43,3 +43,13 @@ class SessionTests(TestCase):
         run.return_value=Mock(returncode=0,stdout='Code PASS')
         with self.assertRaises(RuntimeError):
             sc.test('guard')
+
+    @patch('session_check.CONFIG')
+    @patch('session_check.subprocess.run')
+    def test_country_reason(self, run, config):
+        config.read_text.return_value='{"allowed_countries":["US"]}'
+        run.return_value=Mock(returncode=1, stdout='', stderr='private info\ntun 出口 JP 不在允许列表\n')
+        with self.assertRaisesRegex(sc.ProbeFailure,'系统 TUN 出口为 JP。允许的出口为 US') as cm:
+            sc.test('guard')
+        self.assertNotIn('private', str(cm.exception))
+        self.assertEqual(sc.explain('unrecognized private info'), '')

@@ -243,7 +243,7 @@ def check_clients():
             guard = os.fsencode(HOME / '.local/share/claude-guard/guard.py')
             args = (p.parent / 'cmdline').read_bytes().split(b'\0')
             if (guard in args or b"/usr/lib/claude-guard/guard.py" in args) and any(arg in args for arg in (b'desktop', b'code', b'browser', b'run')):
-                raise RuntimeError('请先退出正在运行的 ClaudeGuard，再执行切换。')
+                raise RuntimeError('请先退出正在运行的 ClaudeGuard for Ubuntu，再执行切换。')
         except OSError:
             continue
         if running:
@@ -321,7 +321,7 @@ def main():
             if args.gui and args.action in ('toggle', 'on', 'restore'):
                 prompt = ('恢复备份的时区、语言、字体及应用偏好？' if args.action == 'restore' or (args.action == 'toggle' and BACKUP.exists()) else
                           '将全机时区和默认语言改为 UTC 和美式英语？\n'
-                          '同时调整本账户登录语言、字体、日常 Chrome 语言和 WebRTC、Claude Desktop 语言和匹配的 ClaudeGuard 时区。')
+                          '同时调整本账户登录语言、字体、日常 Chrome 语言和 WebRTC、Claude Desktop 语言和匹配的 ClaudeGuard for Ubuntu 时区。')
                 if subprocess.call(['zenity', '--question', '--title=系统区域切换',
                                     '--text=' + prompt + ('\n保留守护自启和关闭自动时区的设置。' if login_policy() else '') + '\n请先完全退出 Chrome、Claude Desktop 和受保护的会话。之后需注销并重新登录。']):
                     return 0

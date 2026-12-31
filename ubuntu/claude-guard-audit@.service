@@ -1,0 +1,7 @@
+[Unit]
+Description=Verify ClaudeGuard policies for UID %i
+After=claude-guard-lock.service
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/claude-guard/policy_admin.py reconcile %i
+TimeoutStartSec=30

@@ -12,7 +12,7 @@ if [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ] && [ "$HOME" = "$(getent passwd
         echo "请先退出受保护应用，再卸载"; exit 1
     fi
     if [[ -f "$HOME/.local/share/claude-guard/region/desktop_entry.py" ]]; then
-        systemctl --user disable --now region-login.service region-claude-menu.path
+        systemctl --user disable --now claude-guard-watch.service region-login.service region-claude-menu.path
         systemctl --user stop region-claude-menu.service
     fi
     systemctl --user disable --now claude-guard.service claude-guard-tray.service
@@ -34,7 +34,7 @@ if base.exists():shutil.rmtree(base)
 (home/'.local/share/applications/io.github.ClaudeGuard.RegionPanel.desktop').unlink(missing_ok=True)
 for mode in ['panel','desktop','browser','check','clean','tray','stack-only']:
     (home/f'.local/share/applications/claude-guard-{mode}.desktop').unlink(missing_ok=True)
-for unit in ['region-login.service','region-claude-menu.path','region-claude-menu.service','claude-guard.service','claude-guard-node.service','claude-guard-inbox.service','claude-guard-tray.service','claudeguard.slice']:
+for unit in ['region-login.service','region-claude-menu.path','region-claude-menu.service','claude-guard.service','claude-guard-node.service','claude-guard-inbox.service','claude-guard-tray.service','claude-guard-watch.service','claudeguard.slice']:
     (home/'.config/systemd/user'/unit).unlink(missing_ok=True)
 PY
 if $live; then systemctl --user daemon-reload; fi

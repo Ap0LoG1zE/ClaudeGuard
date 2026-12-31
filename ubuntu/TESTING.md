@@ -1,5 +1,51 @@
 # Ubuntu 验证记录
 
+## 0.3.9+ubuntu4
+
+增加 Codex 专属环境配置和出口匹配测试。配置文件由用户或 Agent 单独提供，源码及 DEB 均不包含私人配置。
+
+## 0.3.9+ubuntu3
+
+应用显示名称统一为 ClaudeGuard for Ubuntu。保留原应用 ID、配置路径、命令和服务名。
+
+## 0.3.9+ubuntu2
+
+本版在 Ubuntu 26.04 amd64 分阶段验证。没有在宿主安装此版本或替换旧系统锁。
+
+| 阶段 | 实测结果 |
+|---|---|
+| 子进程 TCP | systemd 用户会话拉起 rootless runc。清空代理变量的孙进程通过域名和 IPv4 建连，测试代理收到正确的 CONNECT 目标。拒绝时断开。临时独立 Mihomo B 下显式代理和透明 HTTPS 均成功。 |
+| 本地例外 | 实际回环套接字验证 MCP 正向和 OAuth 反向通信。配置清空后两条路径均关闭。拒绝通配、重复、保留和越界端口。未测试第三方 MCP 产品或真实登录。 |
+| 应用入口 | 临时用户目录验证图标接管与恢复。实测 Codex CLI 版本命令、伪终端双向输入。两个桌面应用均用临时配置和 Xvfb 拉起，在 systemd scope 中创建单实例套接字，测试代理拒绝全部请求。未登录、未发模型消息。 |
+| 规则管理 | QEMU 中加载三个真实 BPF 链接，核验及替换后检查端口和 UDP。删除防火墙表、删除单个链接后修复并复核。VM 内 systemctl 的活动状态查询由测试替身返回，未实测 Polkit 认证、定时器开机运行和多用户撤销。 |
+| 未受管启动 | 临时可执行文件验证识别，模拟对话框验证取消、仍在运行时拒绝重复启动、确认退出后受管启动。虚拟机验证 Codex 派生的通用 Python 程序继承限制，撤销后恢复。 |
+
+在仓库根目录运行回归测试。Chrome 测试使用本地测试响应。最后一行仅在一次性虚拟机内执行。
+
+```bash
+(cd ubuntu && CG_TEST_CHROME=1 /usr/bin/python3 -m unittest)
+(cd ubuntu/region && /usr/bin/python3 -m unittest)
+./ubuntu/build-deb.sh
+./ubuntu/test-region-deb.sh ./dist/claude-guard_0.3.9+ubuntu2_amd64.deb
+(cd ubuntu && ./build-lock.sh && sudo ./test-lock.sh --disposable-vm)
+```
+
+尚待验证完整安装后的真实桌面登录、重启、图标拉起已登录会话及具体 MCP/OAuth 工具。有网络请求经过宿主服务的场景需要单独评估。
+
+## 0.3.9+ubuntu1
+
+参考上游 v0.3.9（3346b5d）。在 Ubuntu 26.04 下运行下列命令。诊断测试使用本地拒绝连接的代理和模拟上游，覆盖错误脱敏、阶段耗时、网卡匹配、旧版标记和运行中丢锁。未请求真实节点或模型。
+
+```bash
+(cd ubuntu && /usr/bin/python3 -m unittest)
+(cd ubuntu/region && /usr/bin/python3 -m unittest)
+./ubuntu/test-region-deb.sh ./dist/claude-guard_0.3.9+ubuntu1_amd64.deb
+```
+
+从 DEB 解出策略脚本和 BPF 对象后在无外网 QEMU 中加载。模拟 Desktop、CLI 均可连 127.0.0.1:17897，拒绝同地址其他端口、127.0.0.2:17897 和 UDP，撤销后恢复。Xvfb 下使用模拟数据检查面板。未在宿主替换服务、注销重登或运行新版真实客户端。
+
+## 以下是 0.2.2 系列历史记录
+
 基线为上游 4c38a43，目标 Ubuntu 26.04 amd64、Linux 7.0.0-48-generic、Python 3.14、GNOME Wayland。下列记录只对应本次测试，不代表其他内核或发行版已通过。
 
 ## 自动化
@@ -75,5 +121,5 @@ CG_TEST_CHROME=1 python3 -m unittest
 
 ```bash
 (cd ubuntu/region && /usr/bin/python3 -m unittest)
-./ubuntu/test-region-deb.sh ./dist/claude-guard_0.2.2+ubuntu8_amd64.deb
+./ubuntu/test-region-deb.sh ./dist/claude-guard_0.2.2+ubuntu10_amd64.deb
 ```
