@@ -101,7 +101,7 @@ namespace ClaudeGuard
                     else if (action == "audit-loopback")
                     {
                         LoopbackPolicy.Verify(cfg);
-                        message = "WFP 回环白名单核对通过，端口 " + cfg.Port + "。";
+                        message = "WFP 路径及程序包规则核对通过，端口 " + cfg.Port + "。";
                     }
                     else if (action == "prepare")
                     {

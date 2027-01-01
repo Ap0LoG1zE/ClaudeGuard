@@ -90,7 +90,7 @@ namespace ClaudeGuard
             return StartWithProxy(exe, "--proxy-server=socks5://127.0.0.1:" + port, Path.GetDirectoryName(exe), port);
         }
 
-        const string CodexFamily = "OpenAI.Codex_2p2nqsd0c76g0";
+        internal const string CodexFamily = "OpenAI.Codex_2p2nqsd0c76g0";
         [DllImport("kernel32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
         static extern int GetPackageFullName(IntPtr process, ref int length, StringBuilder name);
         [DllImport("kernel32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]

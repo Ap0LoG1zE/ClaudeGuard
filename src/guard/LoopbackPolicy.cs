@@ -22,6 +22,9 @@ namespace ClaudeGuard
         static readonly Guid Address = new Guid("b235ae9a-1d64-49b8-a44c-5ff3d9095045");
         static readonly Guid Port = new Guid("c35a604d-d22b-4e1a-91b4-68f674ee674b");
         static readonly Guid GuardLayer = new Guid("597af641-5583-4623-a02a-14761f76d805");
+        static readonly Guid PackageFamily = new Guid("81bc78fb-f28d-4886-a604-6acc261f261b");
+        const uint SecurityDescriptor = 14;
+        const string ClaudeFamily = "Claude_pzs8sxrjxfjjc";
         const string Title = "ClaudeGuard Loopback";
         readonly Guid layer;
         readonly IntPtr engine;
@@ -74,6 +77,10 @@ namespace ClaudeGuard
         [DllImport(Dll)] static extern uint FwpmFilterEnum0(IntPtr engine, IntPtr handle, uint size, out IntPtr list, out uint count);
         [DllImport(Dll)] static extern uint FwpmFilterDestroyEnumHandle0(IntPtr engine, IntPtr handle);
 
+        [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+        static extern bool ConvertStringSecurityDescriptorToSecurityDescriptor(string sddl, uint revision, out IntPtr sd, out uint size);
+        [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr memory);
+
         static void Check(uint result)
         {
             if (result != 0) throw new InvalidDataException("WFP 操作失败 0x" + result.ToString("X8"));
@@ -111,7 +118,7 @@ namespace ClaudeGuard
         static bool SameValue(Value a, Value b)
         {
             if (a.Type != b.Type) return false;
-            if (a.Type != ByteBlob) return a.Data == b.Data;
+            if (a.Type != ByteBlob && a.Type != SecurityDescriptor) return a.Data == b.Data;
             var x = (Blob)Marshal.PtrToStructure(a.Data, typeof(Blob));
             var y = (Blob)Marshal.PtrToStructure(b.Data, typeof(Blob));
             if (x.Size != y.Size) return false;
@@ -142,7 +149,60 @@ namespace ClaudeGuard
             finally { FwpmFreeMemory0(ref ptr); }
         }
 
-        internal bool Rules(string[] paths, int port, bool write)
+        bool Apply(Guid key, Guid family, Condition[] conditions, string label, bool write)
+        {
+            if (!write) return Matches(key, family, conditions);
+            var pin = GCHandle.Alloc(conditions, GCHandleType.Pinned);
+            IntPtr name = Marshal.StringToHGlobalUni(Title + " / " + label);
+            try
+            {
+                var f = new Filter { Key = key, Name = name, Flags = Persistent, Layer = family,
+                    SubLayer = layer, Action = Block, Count = (uint)conditions.Length, Conditions = pin.AddrOfPinnedObject() };
+                ulong id;
+                Check(FwpmFilterAdd0(engine, ref f, ReadAcl, out id));
+                return true;
+            }
+            finally { Marshal.FreeHGlobal(name); pin.Free(); }
+        }
+
+        internal static string[] Families(TransparentConfig cfg)
+        {
+            var result = new List<string>();
+            if (DesktopUpdate.IsManaged(cfg.Desktop)) result.Add(ClaudeFamily);
+            // Retain the family lock during transient package unregistration on update.
+            if (cfg.ProtectCodex || cfg.AutoCodex) result.Add(TransparentJob.CodexFamily);
+            return result.ToArray();
+        }
+
+        // Full-trust MSIX desktop apps carry SYSAPPID even outside an AppContainer.
+        // PFN is an access check against a self-relative security descriptor, not a string.
+        bool PackageRules(string family, int port, bool write)
+        {
+            var blob = new Blob();
+            string sddl = "D:(XA;;CC;;;WD;(WIN://SYSAPPID Contains \"" + family + "\"))";
+            if (!ConvertStringSecurityDescriptorToSecurityDescriptor(sddl, 1, out blob.Data, out blob.Size))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            try
+            {
+                var pin = GCHandle.Alloc(blob, GCHandleType.Pinned);
+                try
+                {
+                    var package = new Condition(PackageFamily, Equal, SecurityDescriptor, pin.AddrOfPinnedObject());
+                    // Block all IPv6 and everything except 127.0.0.1:port on IPv4.
+                    // There is no permit filter. Other firewall restrictions continue to apply.
+                    string id = "package-v1|" + family + "|" + port;
+                    return Apply(Key(id,0), V4, new[] { package,
+                            new Condition(Port, NotEqual, U16, new IntPtr(port)) }, family, write)
+                        && Apply(Key(id,1), V4, new[] { package,
+                            new Condition(Address, NotEqual, U32, new IntPtr(0x7f000001)) }, family, write)
+                        && Apply(Key(id,2), V6, new[] { package }, family, write);
+                }
+                finally { pin.Free(); }
+            }
+            finally { LocalFree(blob.Data); }
+        }
+
+        internal bool Rules(string[] paths, int port, bool write, string[] families = null)
         {
             string identity = Identity(paths, port);
             int index = 0;
@@ -153,29 +213,14 @@ namespace ClaudeGuard
                 try
                 {
                     for (int i = 0; i < 3; i++)
-                    {
-                        var key = Key(identity, index++);
-                        Guid family = i == 2 ? V6 : V4;
-                        var conditions = Conditions(app, port, i);
-                        if (!write)
-                        {
-                            if (!Matches(key, family, conditions)) return false;
-                            continue;
-                        }
-                        var pin = GCHandle.Alloc(conditions, GCHandleType.Pinned);
-                        IntPtr name = Marshal.StringToHGlobalUni(Title + " / " + Path.GetFileName(path));
-                        try
-                        {
-                            var f = new Filter { Key = key, Name = name, Flags = Persistent, Layer = family,
-                                SubLayer = layer, Action = Block, Count = (uint)conditions.Length, Conditions = pin.AddrOfPinnedObject() };
-                            ulong id;
-                            Check(FwpmFilterAdd0(engine, ref f, ReadAcl, out id));
-                        }
-                        finally { Marshal.FreeHGlobal(name); pin.Free(); }
-                    }
+                        if (!Apply(Key(identity, index++), i == 2 ? V6 : V4,
+                            Conditions(app, port, i), Path.GetFileName(path), write)) return false;
                 }
                 finally { FwpmFreeMemory0(ref app); }
             }
+            if (families != null)
+                foreach (string family in families)
+                    if (!PackageRules(family, port, write)) return false;
             return true;
         }
         List<Guid> Existing()
@@ -205,7 +250,7 @@ namespace ClaudeGuard
             finally { FwpmFilterDestroyEnumHandle0(engine, handle); }
         }
 
-        internal void Replace(string[] paths, int port)
+        internal void Replace(string[] paths, int port, string[] families = null)
         {
             Check(FwpmTransactionBegin0(engine, 0));
             try
@@ -241,8 +286,8 @@ namespace ClaudeGuard
                 }
                 if (paths != null)
                 {
-                    Rules(paths, port, true);
-                    if (!Rules(paths, port, false)) throw new InvalidDataException("WFP 规则校验失败。");
+                    Rules(paths, port, true, families);
+                    if (!Rules(paths, port, false, families)) throw new InvalidDataException("WFP 规则校验失败。");
                 }
                 Check(FwpmTransactionCommit0(engine));
             }
@@ -255,6 +300,11 @@ namespace ClaudeGuard
             return FirewallWatch.RequiredRules(cfg).Values.Where(p => !Antigravity.Contains(p))
                 .OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToArray();
         }
+        static string SyncIdentity(TransparentConfig cfg, string[] paths)
+        {
+            return StartupStamp.Hash(Identity(paths,cfg.Port) + "|" + String.Join("|", Families(cfg)));
+        }
+
         internal static int Command(string[] args)
         {
             if (!TransparentDesktop.Admin()) return 5;
@@ -277,8 +327,8 @@ namespace ClaudeGuard
                     CodexPackage.ApplyInventory(cfg, ((object[])proxy["appNames"]).Cast<string>().Skip(1).ToArray());
                     if (!TransparentDesktop.Equal(actual, StrictJson.Parse(TransparentDesktop.Rules(cfg)))) return 2;
                     var paths = Targets(cfg);
-                    if (Identity(paths,cfg.Port) != args[1]) return 2;
-                    policy.Replace(paths,cfg.Port);
+                    if (SyncIdentity(cfg, paths) != args[1]) return 2;
+                    policy.Replace(paths,cfg.Port,Families(cfg));
                     return 0;
                 }
             }
@@ -288,15 +338,15 @@ namespace ClaudeGuard
         internal static void Verify(TransparentConfig cfg)
         {
             using (var policy = new LoopbackPolicy(GuardLayer))
-                if (!policy.Rules(Targets(cfg),cfg.Port,false)) throw new InvalidDataException("WFP 回环规则缺失或已变化。");
+                if (!policy.Rules(Targets(cfg),cfg.Port,false,Families(cfg))) throw new InvalidDataException("WFP 路径或程序包规则缺失或已变化。");
         }
 
         internal static void Ensure(TransparentConfig cfg, ref string attempted)
         {
             var paths = Targets(cfg);
             using (var policy = new LoopbackPolicy(GuardLayer))
-                if (policy.Rules(paths,cfg.Port,false)) return;
-            string identity = Identity(paths,cfg.Port);
+                if (policy.Rules(paths,cfg.Port,false,Families(cfg))) return;
+            string identity = SyncIdentity(cfg, paths);
             if (attempted == identity) throw new InvalidDataException("WFP 未就绪，请重新启动 Guard 并允许写入。");
             attempted = identity;
             try
@@ -312,7 +362,7 @@ namespace ClaudeGuard
             catch (Win32Exception) { throw new InvalidDataException("未能授权写入 WFP 回环规则。"); }
             Verify(cfg);
             attempted = null;
-            GuardLog.Write("WFP loopback verified: targets=" + paths.Length + " port=" + cfg.Port);
+            GuardLog.Write("WFP verified: targets=" + paths.Length + " packages=" + Families(cfg).Length + " port=" + cfg.Port);
         }
     }
 }

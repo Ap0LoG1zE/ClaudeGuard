@@ -71,6 +71,13 @@ class LoopbackTest
                     w.Replace(paths,second);
                     Probe(IPAddress.Loopback,first,false);
                     Probe(IPAddress.Loopback,second,true);
+                    var packages = new[] { "ClaudeGuard.IsolatedTest_8wekyb3d8bbwe" };
+                    w.Replace(paths,second,packages);
+                    if(!w.Rules(paths,second,false,packages) ||
+                       w.Rules(paths,second,false,new[]{"ClaudeGuard.Other_8wekyb3d8bbwe"}))
+                        throw new Exception("package scope mismatch");
+                    Probe(IPAddress.Loopback,second,true);
+                    Probe(IPAddress.Loopback,first,false);
                     File.AppendAllText(log,"migration passed\r\n");
                 } finally { w.Replace(null,0); }
                 Probe(IPAddress.Loopback,first,true);

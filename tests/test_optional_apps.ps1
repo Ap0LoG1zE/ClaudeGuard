@@ -46,6 +46,8 @@ try {
         if ($mask) { Assert-Rejected { $rules.Invoke($null,@($cfg)) } }
         $asm.GetType('ClaudeGuard.CodexPackage').GetMethod('ApplyInventory',$flags).Invoke($null,@($cfg,[string[]]$paths))
         $wfp=$asm.GetType('ClaudeGuard.LoopbackPolicy').GetMethod('Targets',$flags).Invoke($null,@($cfg))
+        $families=$asm.GetType('ClaudeGuard.LoopbackPolicy').GetMethod('Families',$flags).Invoke($null,@($cfg))
+        if (($families -join ',') -ne $(if($raw.protectCodex){'OpenAI.Codex_2p2nqsd0c76g0'}else{''})){throw 'Wrong family scope'}
         if (Compare-Object $strictPaths $wfp) {throw 'WFP must exclude only Antigravity'}
         $locks=$asm.GetType('ClaudeGuard.FirewallWatch').GetMethod('RequiredRules',$flags).Invoke($null,@($cfg))
         if (Compare-Object (@($raw.desktop)+$paths) @($locks.Values)) {throw 'Firewall target mismatch'}
@@ -66,6 +68,16 @@ try {
             Assert-Rejected { $verify.Invoke($null,@($cfg,$partial)) }
         }
     }
+    $familiesMethod=$asm.GetType('ClaudeGuard.LoopbackPolicy').GetMethod('Families',$flags)
+    $auto=$raw | Select-Object * -ExcludeProperty protectCodex
+    foreach($version in '20.10192.1.0','20.12914.0.0'){
+        $auto.desktop="$apps\WindowsApps\Claude_${version}_x64__pzs8sxrjxfjjc\app\Claude.exe"
+        $cfg=$parse.Invoke($null,@([string]($auto|ConvertTo-Json -Depth 8)))
+        if(($familiesMethod.Invoke($null,@($cfg)) -join ',') -cne 'Claude_pzs8sxrjxfjjc,OpenAI.Codex_2p2nqsd0c76g0'){throw 'Update lost family coverage'}
+    }
+    $auto|Add-Member -NotePropertyName protectCodex -NotePropertyValue $false
+    $cfg=$parse.Invoke($null,@([string]($auto|ConvertTo-Json -Depth 8)))
+    if(($familiesMethod.Invoke($null,@($cfg)) -join ',') -cne 'Claude_pzs8sxrjxfjjc'){throw 'Codex opt-out ignored'}
     $valid = $asm.GetType('ClaudeGuard.CodexPackage').GetMethod('ValidPaths',$flags)
     foreach ($wrong in "$env:WINDIR\System32\cmd.exe","$codex\resources\node.exe",$code.Replace('30b9c0b19dc4','..')) {
         if ($valid.Invoke($null,(,[string[]]@($wrong)))) { throw 'Unrelated path accepted' }

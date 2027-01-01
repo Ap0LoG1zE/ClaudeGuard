@@ -168,7 +168,7 @@ namespace ClaudeGuard
                             PostUi(delegate { CodexStatus(cfg.AutoCodex ? "未安装" : "未启用"); });
                         }
                         token.ThrowIfCancellationRequested();
-                        progress.Report("正在核对 WFP 回环白名单…");
+                        progress.Report("正在核对 WFP 路径和程序包规则…");
                         LoopbackPolicy.Ensure(cfg, ref wfpAttempt);
                         token.ThrowIfCancellationRequested();
                         AppProxy.Sync(cfg);

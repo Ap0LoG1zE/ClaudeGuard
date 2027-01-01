@@ -1,16 +1,16 @@
-# ClaudeGuard 0.4.0
+# ClaudeGuard 0.4.1
 
 ClaudeGuard 让 Claude 和 Codex 使用单独的代理。代理断开时，它会阻止受保护的程序直接联网。Windows 版增加了 Antigravity Desktop 启动入口。
 
-**[下载Windows x64 安装包](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.4.0/ClaudeGuard-0.4.0-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.4.0) · [让 AI 帮你配置](skills/claude-local-env/SKILL.md) · [Ubuntu 版安装说明](https://github.com/Ap0LoG1zE/ClaudeGuard/blob/beb6fa2af4224e96a4fb8aa6b81d2ef13728f270/ubuntu/README.md)
+**[下载Windows x64 安装包](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.4.1/ClaudeGuard-0.4.1-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.4.1) · [让 AI 帮你配置](skills/claude-local-env/SKILL.md) · [Ubuntu 版安装说明](https://github.com/Ap0LoG1zE/ClaudeGuard/blob/beb6fa2af4224e96a4fb8aa6b81d2ef13728f270/ubuntu/README.md)
 
-[部署流程图](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.4.0/deployment.png) · [故障排查](docs/TROUBLESHOOTING.md) · [启动与退出说明](docs/WINDOWS_TRANSPARENT.md#从启动到退出)
+[部署流程图](https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.4.1/deployment.png) · [故障排查](docs/TROUBLESHOOTING.md) · [启动与退出说明](docs/WINDOWS_TRANSPARENT.md#从启动到退出)
 
 ## 安装
 
 需要 Windows 10/11 x64、.NET Framework 4.7.2 或更高版本，以及当前用户安装的正式版 Claude Desktop x64。请先保存工作，退出旧版 Guard、Claude 和 Codex。首次启用防护可能中断已运行的会话。
 
-1. 运行 `ClaudeGuard-0.4.0-win-x64-Setup.exe`，勾选创建专用桌面快捷方式。安装包和 Guard 均未签名。
+1. 运行 `ClaudeGuard-0.4.1-win-x64-Setup.exe`，勾选创建专用桌面快捷方式。安装包和 Guard 均未签名。
 2. 选择当前用户可写且其他普通用户不能修改的本地目录。本次发布的离线包内含校验过的 Mihomo 和 ProxiFyre 安装程序。在线版从上游下载并校验这些组件。系统运行库仍可能需要联网。确认系统提示后，按需安装专用服务和驱动。若系统要求重启，请重启后再继续。
 3. 打开安装目录的 `runtime`，按下节配置两个 JSON 文件。安装结束不会自动打开 Guard、Claude 或 Codex。
 4. 用普通用户双击 **ClaudeGuard.exe**，按提示授权写入防火墙和 WFP 规则。等待 Windows 通知防护就绪，再右键托盘图标启动 Claude Desktop 或 Codex。
@@ -83,6 +83,8 @@ Guard 版本或目标应用变化、摘要缺失或损坏、初始化未完成�
 
 ## 验证防护
 
+**跨版本防护** 首次授权写入后，WFP 按 Claude Desktop 和 Codex 的程序包家族限制新出站连接，只保留配置的 IPv4 本机代理端口。应用更新时，新进程即使尚未同步路径，也会受到程序包规则约束。自动识别模式会保留 Codex 的家族规则，避免更新期间短暂卸载导致规则消失。该限制对本机所有用户的同一程序包生效。不带对应程序包身份的 CLI、外部辅助进程仍依赖路径规则。
+
 **严格回环白名单（不含 Antigravity）** 首次运行及受保护程序路径或端口变更时，请允许 Guard 写入 Windows Filtering Platform（WFP）规则。Guard 按 Windows 防火墙清单中的 EXE 完整路径限制出站回环连接，仅保留 `127.0.0.1` 上的 `runtime\settings.json` 顶层 `port`。其他本机端口、其他回环地址和 IPv6 回环都会被拦截。规则在 Guard 退出及系统重启后保留。每次启动和约 30 秒一次的后台复检会检查规则。写入或复核失败时 Guard 不会报告防护就绪。
 
 请优先用托盘或 Guard 快捷方式启动。WFP 不会将连接自动改道，也不验证端口由谁占用。Guard 运行时另行核验监听进程。严格模式可能影响使用本地 TCP 或 UDP 的 MCP、OAuth 回调和应用内通信。普通用户运行 `.\ClaudeGuard.exe --transparent audit-loopback` 可以单独复核规则。
@@ -115,7 +117,7 @@ Guard 版本或目标应用变化、摘要缺失或损坏、初始化未完成�
 
 升级时重新运行安装包并选择原便携目录。已有 `settings.json` 和 `config.json` 不会被覆盖。旧版如果使用 `%LOCALAPPDATA%\ClaudeGuard`，请先备份，再把个人设置迁到新目录，并核对核心路径。不要把节点凭据提交到 Git。
 
-如需撤销严格回环限制，请先退出 Guard，在安装目录用管理员 PowerShell 运行 `.\ClaudeGuard.exe --remove-loopback`。命令只清除 Guard 的 WFP 回环子层和规则，下次启动 Guard 将重新安装。请在卸载前执行。
+如需撤销严格回环限制，请先退出 Guard，在安装目录用管理员 PowerShell 运行 `.\ClaudeGuard.exe --remove-loopback`。命令清除 Guard 的 WFP 子层、路径规则和程序包规则，保留 Windows 防火墙锁，下次启动 Guard 将重新安装。请在卸载前执行。
 
 从 Windows「已安装的应用」卸载 Guard 会保留用户数据、常驻防火墙封锁和系统级依赖。**卸载后目标应用仍可能无法直连。** 如需恢复，请先核对每条规则的程序路径及服务归属，再按[卸载说明](docs/WINDOWS_TRANSPARENT.md)处理。
 
