@@ -14,7 +14,6 @@ import health
 import signals
 import stack
 import supervisor
-import uploads
 
 
 class PolicyTests(unittest.TestCase):
@@ -116,29 +115,8 @@ class PolicyTests(unittest.TestCase):
                     tracker.resume()
                     child.terminate()
 
-    def test_inbox(self):
-        with (
-            tempfile.TemporaryDirectory() as d,
-            patch.object(uploads, "BASE", Path(d)),
-            patch.object(uploads, "ROOT", Path(__file__).resolve().parents[1] / "src"),
-            patch.object(uploads, "load", return_value=health.DEFAULT),
-        ):
-            uploads.prepare()
-            inbox = Path(d) / "inbox/sub"
-            inbox.mkdir()
-            for name, b in [("a.psd", b"8BPSabc"), ("b.txt", b"123")]:
-                (inbox / name).write_bytes(b)
-                os.utime(inbox / name, (1, 1))
-            self.assertEqual(uploads.process([], True)[1], 1)
-            self.assertTrue((Path(d) / "quarantine/sub/a.psd").exists())
-            self.assertTrue((Path(d) / "originals/sub/b.txt").exists())
-            self.assertIsNone(uploads.process([], True))
-            source = Path(d) / "originals/sub/b.txt"
-            uploads.process([source])
-            uploads.process([source])
-            self.assertEqual(len(list((Path(d) / "cleaned").glob("*.txt"))), 2)
-            with self.assertRaises(RuntimeError):
-                uploads.process([d])
+    def test_retired_options(self):
+        self.assertEqual(health.validate({"inbox_seconds": 2, "allow_unclean": True}), health.DEFAULT)
 
 
 class AsyncTests(unittest.IsolatedAsyncioTestCase):

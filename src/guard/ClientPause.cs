@@ -22,12 +22,12 @@ namespace ClaudeGuard
 
         internal static int Pause(TransparentConfig cfg)
         {
-            return Change(TransparentDesktop.Root, cfg.ExtraPaths.Concat(new[] { cfg.Desktop }).ToArray(), true);
+            return Change(TransparentDesktop.Root, cfg.ExtraPaths.Where(p => !Antigravity.Contains(p)).Concat(new[] { cfg.Desktop }).ToArray(), true);
         }
 
         internal static void Restore(TransparentConfig cfg)
         {
-            Change(TransparentDesktop.Root, cfg.ExtraPaths.Concat(new[] { cfg.Desktop }).ToArray(), false);
+            Change(TransparentDesktop.Root, cfg.ExtraPaths.Where(p => !Antigravity.Contains(p)).Concat(new[] { cfg.Desktop }).ToArray(), false);
         }
 
         internal static int Change(string root, string[] targets, bool pause)

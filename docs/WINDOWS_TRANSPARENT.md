@@ -1,4 +1,4 @@
-# ClaudeGuard 0.3.9 Windows 透明代理测试说明
+# ClaudeGuard 0.4.0 Windows 透明代理测试说明
 
 **安装包用户** 请先看 [README](../README.md)。安装包使用便携配置，文中手动部署的 `bin\ClaudeGuard.exe` 对应安装目录下的 `ClaudeGuard.exe`，代理设置位于 `runtime\settings.json`。只检查独立核心，不要求外部代理、TUN 或系统代理。安装程序已创建模板并按需调用官方服务安装包，无需重复手动安装。仅在安装程序新建专用服务或用户已确认恢复中断安装、服务已停止且策略不存在时，Guard 才会在首次授权后创建初始策略。已有配置冲突时请先核对归属。
 
@@ -45,7 +45,7 @@ Guard 按包系列、发布者及清单中的 App 入口定位 Codex。Claude Co
 
 **首次运行新版前请保存工作并关闭目标程序。** 即使未手动添加开关，发现缺失的防火墙规则或需要同步代理规则时，Guard 也会请求系统授权。仅独立代理由 Guard 的作业对象管理，退出 Guard 或防护异常可能中断网络。若防火墙异常，Guard 会尝试暂停客户端并在防护恢复后继续。Guard 退出或崩溃后保持暂停，重新打开 Guard 并修复托盘提示的故障，验证通过后才恢复同一进程。出口验证缓存不可写时，实测通过即可恢复。防火墙锁会保留，关掉开关不会自动删除已创建的锁。
 
-从 0.3.9 开始，托盘启动时会按常驻封锁清单同步 WFP 回环规则。清单内的程序只允许主动连接 127.0.0.1 的配置端口，其他 IPv4 回环和 IPv6 回环均被阻止。规则不会重定向连接，可能影响本机 HTTP MCP。普通用户运行 `ClaudeGuard.exe --transparent audit-loopback` 复核规则。退出或卸载不会自动清除这些规则。需要撤销时，先退出 Guard，再于卸载前用管理员 PowerShell 执行 `.\ClaudeGuard.exe --remove-loopback`。此命令不删除原有 Windows 防火墙锁。
+从 0.3.9 开始，托盘启动时会按常驻封锁清单同步 WFP 回环规则。Antigravity 主程序和三个辅助程序仅使用常驻防火墙和代理，不加入回环限制。其余清单内的程序只允许主动连接 127.0.0.1 的配置端口，其他 IPv4 回环和 IPv6 回环均被阻止。规则不会重定向连接，可能影响本机 HTTP MCP。普通用户运行 `ClaudeGuard.exe --transparent audit-loopback` 复核规则。退出或卸载不会自动清除这些规则。需要撤销时，先退出 Guard，再于卸载前用管理员 PowerShell 执行 `.\ClaudeGuard.exe --remove-loopback`。此命令不删除原有 Windows 防火墙锁。
 
 专用回环端口同时支持 HTTP 和 SOCKS。请从 Guard 托盘启动相应桌面程序。Guard 给新启动的进程传入本机代理参数和 HTTP(S) 代理环境，子进程可能继承这些设置。直接从原快捷方式或其他终端启动的进程无法补设环境，可能被防火墙拦住。禁止在系统范围设置这些环境变量。应用是否遵循代理参数、沙箱或外部服务是否代发请求，仍需另外实测。
 
@@ -74,7 +74,7 @@ Guard 按包系列、发布者及清单中的 App 入口定位 Codex。Claude Co
 放置空文件 `ClaudeGuard.portable` 后，以下目录相对于 `ClaudeGuard.exe` 所在位置。本文其余步骤中的默认用户配置目录需替换为这里的 `runtime`。该模式优先于 `CLAUDEGUARD_RUNTIME`。请先限制目录访问权限，避免其他用户读取节点凭据。
 
 - `runtime\settings.json` 保存节点、端口和程序路径。把 `core` 改为本次安装的 `Mihomo-B\mihomo.exe` 的绝对路径。
-- `runtime\config.json` 保存环境检查要求。日志与上传目录分别是 `runtime\logs` 和 `runtime\uploads`。
+- `runtime\config.json` 保存环境检查要求。日志位于 `runtime\logs`。
 - `runtime\app-config.json` 是生成的服务规则。ProxiFyre 服务仍从其安装目录读取生效副本。驱动和服务由 Windows 管理。
 - 迁移后重新指向桌面快捷方式。更换安装目录不会自动搬移旧文件。不要随软件分发个人运行目录。
 

@@ -18,7 +18,8 @@ namespace ClaudeGuard
         Task worker;
         int launchRequested;
         int launching;
-        int codexRequested;
+        int codexRequested, agRequested;
+        readonly ToolStripMenuItem agItem = new ToolStripMenuItem("启动 Antigravity");
         readonly ToolStripMenuItem codexItem = new ToolStripMenuItem("启动 Codex");
 
         void CodexStatus(string state) { ItemStatus(codexItem, state); }
@@ -37,6 +38,7 @@ namespace ClaudeGuard
         {
             string apps = start.Enabled ? (codexItem.Enabled ? "Claude Desktop 和 Codex" : "Claude Desktop")
                 : codexItem.Enabled ? "Codex" : null;
+            if (agItem.Enabled) apps = apps == null ? "Antigravity" : apps.Replace(" 和 ", "、") + " 和 Antigravity";
             return apps == null ? null : "环境和代理检查通过，现在可以启动 " + apps + "。";
         }
 
@@ -61,6 +63,13 @@ namespace ClaudeGuard
                 Interlocked.Exchange(ref codexRequested, 1);
             };
             menu.Items.Add(codexItem);
+            ItemStatus(agItem, "未就绪");
+            agItem.Click += delegate {
+                if (!agItem.Enabled) return;
+                ItemStatus(agItem, "启动中…");
+                Interlocked.Exchange(ref agRequested, 1);
+            };
+            menu.Items.Add(agItem);
         }
 
         // Loading is read-only. Only a verified package upgrade can migrate the Desktop field.
@@ -132,20 +141,27 @@ namespace ClaudeGuard
                         string source = ReadSettings();
                         TransparentConfig cfg = TransparentConfig.Parse(source);
                         if (TransparentDesktop.Admin()) throw new InvalidDataException("请以普通用户身份运行 ClaudeGuard。");
-                        PostUi(delegate { ItemStatus(start, "检查中…"); CodexStatus("检查中…"); });
+                        PostUi(delegate { ItemStatus(start, "检查中…"); CodexStatus("检查中…"); ItemStatus(agItem, "检查中…"); });
                         progress.Report("核对应用版本、配置网卡、服务和防火墙…");
                         var elapsed = Stopwatch.StartNew();
-                        var prepared = skipProbe ? null : TransparentSession.TryPrepare(cfg);
+                        string[] inventory = null;
+                        var prepared = skipProbe ? null : TransparentSession.TryPrepare(cfg, out inventory);
+                        GuardLog.Write("Startup preflight verifiedInventory=" + (inventory != null) + " elapsedMs=" + elapsed.ElapsedMilliseconds);
                         token.ThrowIfCancellationRequested();
                         if (prepared != null && ReadSettings() != source) prepared = null;
                         if (prepared == null)
                         {
-                            cfg = updates.Refresh(LoadSettings(), token, progress, out prepared, skipProbe);
+                            cfg = updates.Refresh(LoadSettings(), token, progress, out prepared, skipProbe, source, inventory);
                             EnsureService(cfg, token).GetAwaiter().GetResult();
                         }
                         else requestedServiceStart = false;
                         GuardLog.Write("Startup local " + (prepared == null ? "refresh" : prepared.QuickLocks ? "quick" : "full") +
                             " elapsedMs=" + elapsed.ElapsedMilliseconds);
+                        if (!cfg.ProtectAntigravity)
+                        {
+                            Interlocked.Exchange(ref agRequested, 0);
+                            PostUi(delegate { ItemStatus(agItem, cfg.AutoAntigravity ? "未安装" : "未启用"); });
+                        }
                         if (!cfg.ProtectCodex)
                         {
                             Interlocked.Exchange(ref codexRequested, 0);
@@ -165,7 +181,10 @@ namespace ClaudeGuard
                                 else if (state == DesktopHandoff.State.Checking) CodexStatus("检查中…");
                                 else if (state == DesktopHandoff.State.Unknown) CodexStatus("未确认");
                                 else SetCodex(state == DesktopHandoff.State.Idle);
-                            }), prepared);
+                            }), prepared, () => Interlocked.Exchange(ref agRequested, 0) != 0,
+                            () => PostUi(delegate {
+                                if (!token.IsCancellationRequested) ItemStatus(agItem, "");
+                            }));
                         if (token.IsCancellationRequested) break;
                         ClearLaunchState();
                         PostUi(delegate { start.Enabled = false; report("后台防护已停止，正在重试…", false); });
@@ -218,7 +237,7 @@ namespace ClaudeGuard
 
         void OnProgress(string text)
         {
-            if (text == TransparentSession.Paused || TransparentSession.IsPrompt(text) || text.StartsWith("Codex 启动失败。"))
+            if (text == TransparentSession.Paused || TransparentSession.IsPrompt(text) || text.StartsWith("Codex 启动失败。") || text.StartsWith("Antigravity 启动失败。"))
             {
                 report(text, false);
                 return;
@@ -242,6 +261,17 @@ namespace ClaudeGuard
         }
 
         // Consumed only by Supervise after successful checks. Failed startup clears both requests.
+        internal void QueueAntigravity()
+        {
+            string state = agItem.Tag as string;
+            if (state == "未安装" || state == "未启用")
+            {
+                report("请先安装并启用 Antigravity 防护。", true);
+                return;
+            }
+            Interlocked.Exchange(ref agRequested, 1);
+        }
+
         internal void QueueShortcut(bool codex)
         {
             if (codex)
@@ -277,7 +307,8 @@ namespace ClaudeGuard
             Interlocked.Exchange(ref launchRequested, 0);
             Interlocked.Exchange(ref launching, 0);
             Interlocked.Exchange(ref codexRequested, 0);
-            PostUi(delegate { if (!codexItem.IsDisposed) CodexStatus("未就绪"); if (!start.IsDisposed) ItemStatus(start, "未就绪"); });
+            Interlocked.Exchange(ref agRequested, 0);
+            PostUi(delegate { if (!agItem.IsDisposed) ItemStatus(agItem, "未就绪"); if (!codexItem.IsDisposed) CodexStatus("未就绪"); if (!start.IsDisposed) ItemStatus(start, "未就绪"); });
         }
 
         void PostUi(Action action)

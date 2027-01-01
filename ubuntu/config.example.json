@@ -19,7 +19,5 @@
   "watch_claude": true,
   "watch_edge": false,
   "watch_node": false,
-  "extra_targets": [],
-  "inbox_seconds": 2,
-  "allow_unclean": false
+  "extra_targets": []
 }

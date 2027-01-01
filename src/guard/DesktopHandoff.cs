@@ -25,11 +25,11 @@ namespace ClaudeGuard
         int rootId;
         long rootCreated;
 
-        internal DesktopHandoff(string[] paths, int port, bool codex)
+        internal DesktopHandoff(string[] paths, int port, bool httpProxy)
         {
             this.paths = paths;
-            packaged = codex && paths.Any(p => p.IndexOf(@"\WindowsApps\OpenAI.Codex_", StringComparison.OrdinalIgnoreCase) >= 0);
-            expected = codex ? AppProxy.Endpoint(port) : "socks5://127.0.0.1:" + port;
+            packaged = httpProxy && paths.Any(p => p.IndexOf(@"\WindowsApps\OpenAI.Codex_", StringComparison.OrdinalIgnoreCase) >= 0);
+            expected = httpProxy ? AppProxy.Endpoint(port) : "socks5://127.0.0.1:" + port;
         }
 
         [DllImport("shell32.dll", CharSet=CharSet.Unicode)]

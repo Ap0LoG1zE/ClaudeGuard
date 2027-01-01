@@ -1,20 +1,20 @@
 # ClaudeGuard · Ubuntu
 
-为 Ubuntu 26.04 amd64 提供 Claude Desktop、Claude Code 启动器，用户级网络守护、GNOME 状态菜单和上传副本清理。上游基线为 Windows 0.2.2。运行和测试边界见 [验证记录](TESTING.md)。
+为 Ubuntu 26.04 amd64 提供 Claude Desktop、Claude Code 启动器，用户级网络守护、GNOME 状态菜单。上游基线为 Windows 0.2.2。运行和测试边界见 [验证记录](TESTING.md)。
 
 ## 1. 安装和启动
 
 **用户级安装** 在仓库根目录运行。已有依赖时可跳过第一行。需要 GNOME 用户会话、systemd、cgroup v2、本地 HTTP 或混合代理，以及想启动的应用。使用普通用户执行安装脚本。
 
 ```bash
-sudo apt install python3-venv python3-yaml build-essential linux-libc-dev bubblewrap curl libnotify-bin iproute2 python3-gi gir1.2-gtk-3.0 gir1.2-appindicator3-0.1 fontconfig
+sudo apt install python3-yaml build-essential linux-libc-dev bubblewrap curl libnotify-bin iproute2 python3-gi gir1.2-gtk-3.0 gir1.2-appindicator3-0.1 fontconfig
 ./ubuntu/install.sh
 ~/.local/bin/claude-guard settings
 ~/.local/bin/claude-guard stack-only
 ~/.local/bin/claude-guard test
 ```
 
-安装器只在应用自己的虚拟环境安装 pypdf。更新时保留配置。若找不到命令，请用完整路径。**DEB 与用户级安装二选一**，优先卸载旧版，避免用户单元遮盖系统单元。管理员安装包构建方式见下文。
+更新时保留配置。若找不到命令，请用完整路径。**DEB 与用户级安装二选一**，优先卸载旧版，避免用户单元遮盖系统单元。管理员安装包构建方式见下文。
 
 在菜单中搜索 ClaudeGuard。选择「启动 Clash 与守护」会检查代理，必要时启动 Clash Verge 并等待就绪。选择「守护面板」可单独启动托盘和守护，图标需要 AppIndicators 扩展。首次切换前请完全退出原来的 Claude。托盘绿色表示配置允许放行，不能证明系统直连锁已安装或某个客户端已受保护。
 
@@ -33,7 +33,7 @@ sudo apt install python3-venv python3-yaml build-essential linux-libc-dev bubble
 | 停止守护，受保护会话关闭转发并按配置冻结 | `claude-guard stop` |
 | 停止守护并解冻受管会话，保持转发关闭 | `claude-guard unblock` |
 
-退出托盘保留后台守护。正常停止守护会恢复由它暂停的外部目标。默认不启用登录自启。需要时执行 `systemctl --user enable --now claude-guard.service claude-guard-tray.service`，取消时执行相同命令并把 enable 改成 disable。无托盘时可用命令行。运行状态和按日轮换的日志位于 `~/.local/state/claude-guard/`。状态含出口 IP 和程序路径，报告含文件名，发布问题前请脱敏。
+退出托盘保留后台守护。正常停止守护会恢复由它暂停的外部目标。默认不启用登录自启。需要时执行 `systemctl --user enable --now claude-guard.service claude-guard-tray.service`，取消时执行相同命令并把 enable 改成 disable。无托盘时可用命令行。运行状态和按日轮换的日志位于 `~/.local/state/claude-guard/`。状态含出口 IP 和程序路径，发布问题前请脱敏。
 
 ## Claude 专属节点模式
 
@@ -84,19 +84,9 @@ sudo apt install python3-venv python3-yaml build-essential linux-libc-dev bubble
 - 普通入口不自动获得启动器隔离。外部进程监控只有暂停和恢复，存在发现延迟，不能撤回已发送的数据。GNOME 可能把窗口主进程迁到其他 scope，用户级冻结和 nftables 只覆盖保留在指定组内的进程。外部暂停按可执行文件匹配补充保护。
 - 诊断页移植上游静态权重，读取时区、语言、字体及 Edge 偏好。缺失的 UA、设备、Emoji 信息标为未检测，不参与阻断。评分不表示封号概率。见仓库的第三方许可说明。
 
-## 3. 清理副本
+## 3. 管理员组件与 DEB
 
-```bash
-claude-guard clean ./photo.png ./documents
-claude-guard folder
-claude-guard open inbox
-```
-
-托盘支持多选文件或目录。沿用上游的图片、PDF、Office、音视频清理器。手动清理保留原件。在 `~/ClaudeGuard/` 下，**inbox 是自动搬移区**。请只放准备处理的副本。独立服务按 inbox_seconds（默认 2 秒）轮询，跳过修改不足 2 秒的文件，建议完整复制后再移入。成功时归档到 originals，失败时移至 quarantine 并写原因，输出在 cleaned，报告在 reports。保留目录结构，重名另存。未知普通文件可能原样复制。allow_unclean 默认关闭，显式开启可能放行无法清理的文件。请核对报告和正文。
-
-## 4. 管理员组件与 DEB
-
-在仓库根目录构建。安装包依赖发行版 python3-pypdf。构建和安装不会自动启用系统策略。
+在仓库根目录构建。构建和安装不会自动启用系统策略。
 
 ```bash
 sudo apt install clang libbpf-dev linux-libc-dev build-essential desktop-file-utils
@@ -125,4 +115,4 @@ sudo /usr/lib/claude-guard/firewall.sh status "$(id -u)"
 sudo /usr/lib/claude-guard/firewall.sh remove "$(id -u)"
 ```
 
-卸载前先正常退出受保护应用，撤销已启用的管理员规则。用户安装运行 `./ubuntu/uninstall.sh`。DEB 安装先停止用户服务，再执行 `sudo apt remove claude-guard` 和 `systemctl --user daemon-reload`。配置、上传目录、报告与日志均保留。
+卸载前先正常退出受保护应用，撤销已启用的管理员规则。用户安装运行 `./ubuntu/uninstall.sh`。DEB 安装先停止用户服务，再执行 `sudo apt remove claude-guard` 和 `systemctl --user daemon-reload`。配置与日志均保留。

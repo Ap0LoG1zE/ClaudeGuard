@@ -30,18 +30,30 @@ function Assert-Rejected([scriptblock]$action) {
 }
 try {
     [IO.File]::WriteAllText($raw.desktop,'')
-    foreach($mask in 0,1,2,3) {
+    $raw | Add-Member -NotePropertyName protectAntigravity -NotePropertyValue $false
+    $ag=$asm.GetType('ClaudeGuard.Antigravity').GetField('Paths',$flags).GetValue($null)
+    foreach($mask in 0..7) {
+        $raw.protectAntigravity = [bool]($mask -band 4)
         $raw.protectCodex = [bool]($mask -band 1)
         $raw.protectClaudeCode = [bool]($mask -band 2)
         $cfg = $parse.Invoke($null,@([string]($raw | ConvertTo-Json -Depth 8)))
         $paths = @()
         if ($raw.protectCodex) { $paths += "$codex\ChatGPT.exe","$codex\resources\codex.exe" }
-        if ($mask -eq 3) { $paths += "$codex\Codex.exe" }
+        if (($mask -band 3) -eq 3) { $paths += "$codex\Codex.exe" }
         if ($raw.protectClaudeCode) { $paths += $code }
+        $strictPaths=@($raw.desktop)+$paths
+        if ($raw.protectAntigravity) { $paths += $ag }
         if ($mask) { Assert-Rejected { $rules.Invoke($null,@($cfg)) } }
-        $cfgType.GetField('ExtraPaths',$instance).SetValue($cfg,[string[]]$paths)
+        $asm.GetType('ClaudeGuard.CodexPackage').GetMethod('ApplyInventory',$flags).Invoke($null,@($cfg,[string[]]$paths))
+        $wfp=$asm.GetType('ClaudeGuard.LoopbackPolicy').GetMethod('Targets',$flags).Invoke($null,@($cfg))
+        if (Compare-Object $strictPaths $wfp) {throw 'WFP must exclude only Antigravity'}
+        $locks=$asm.GetType('ClaudeGuard.FirewallWatch').GetMethod('RequiredRules',$flags).Invoke($null,@($cfg))
+        if (Compare-Object (@($raw.desktop)+$paths) @($locks.Values)) {throw 'Firewall target mismatch'}
         $json = $rules.Invoke($null,@($cfg))
         $names = @($raw.desktop) + $paths
+        $payload=$update.GetMethod('ServicePayload',$flags).Invoke($null,@($cfg))
+        $decoded=& ([scriptblock]::Create($payload+'[Text.Encoding]::UTF8.GetString($replacement)'))
+        if($decoded -cne $json){throw 'Service payload mismatch'}
         $p = ($json | ConvertFrom-Json).proxies[0]
         if (!$p.includeChildren -or ($p.appNames -join '|') -cne ($names -join '|')) {throw 'Wrong application set'}
         $parsed = $asm.GetType('ClaudeGuard.StrictJson').GetMethod('Parse',$flags).Invoke($null,@([string]$json))

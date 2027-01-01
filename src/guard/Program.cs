@@ -10,12 +10,13 @@ namespace ClaudeGuard
         static extern bool SetProcessDPIAware();
 
         internal const string ClaudeEvent = @"Local\ClaudeGuard.Launch.Claude";
+        internal const string AntigravityEvent = @"Local\ClaudeGuard.Launch.Antigravity";
         internal const string CodexEvent = @"Local\ClaudeGuard.Launch.Codex";
 
         internal static string LaunchEvent(string[] args)
         {
             if (args.Length != 2 || args[0] != "--launch") return null;
-            return args[1] == "claude" ? ClaudeEvent : args[1] == "codex" ? CodexEvent : null;
+            return args[1] == "claude" ? ClaudeEvent : args[1] == "codex" ? CodexEvent : args[1] == "antigravity" ? AntigravityEvent : null;
         }
 
         [STAThread]
@@ -27,8 +28,7 @@ namespace ClaudeGuard
             string launch = LaunchEvent(args);
             if (args.Length != 0 && launch == null) return 2;
             if (launch != null) GuardLog.CleanupOnStartup();
-            GuardConfig cfg;
-            try { cfg = GuardConfig.Load(GuardPaths.DefaultConfig); }
+            try { GuardConfig.Load(GuardPaths.DefaultConfig); }
             catch (Exception ex) { GuardLog.Write("config load error: " + ex.Message); return 2; }
             SetProcessDPIAware();
             Application.EnableVisualStyles();
@@ -60,11 +60,12 @@ namespace ClaudeGuard
                     return 0;
                 }
                 using (var claude = new EventWaitHandle(false, EventResetMode.AutoReset, ClaudeEvent))
+                using (var ag = new EventWaitHandle(false, EventResetMode.AutoReset, AntigravityEvent))
                 using (var codex = new EventWaitHandle(false, EventResetMode.AutoReset, CodexEvent))
                 {
-                    var tray = new TrayContext(cfg, show);
-                    tray.SetLaunchEvents(claude, codex);
-                    if (launch != null) (launch == ClaudeEvent ? claude : codex).Set();
+                    var tray = new TrayContext(show);
+                    tray.SetLaunchEvents(claude, codex, ag);
+                    if (launch != null) (launch == ClaudeEvent ? claude : launch == CodexEvent ? codex : ag).Set();
                     tray.QueueStartup();
                     Application.Run(tray);
                 }

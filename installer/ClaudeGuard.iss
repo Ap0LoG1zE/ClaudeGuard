@@ -2,8 +2,8 @@
 [Setup]
 AppId=Ap0LoG1zE.ClaudeGuard
 AppName=ClaudeGuard
-AppVersion=0.3.9
-VersionInfoVersion=0.3.9.0
+AppVersion=0.4.0
+VersionInfoVersion=0.4.0.0
 AppPublisher=Ap0LoG1zE
 AppPublisherURL=https://github.com/Ap0LoG1zE/ClaudeGuard
 DefaultDirName={localappdata}\Programs\ClaudeGuard
@@ -19,7 +19,7 @@ OutputBaseFilename=ClaudeGuard-Smoke
 Uninstallable=no
 UsePreviousAppDir=no
 #else
-OutputBaseFilename=ClaudeGuard-0.3.9-win-x64-Setup
+OutputBaseFilename=ClaudeGuard-0.4.0-win-x64-Setup
 #endif
 SetupIconFile=..\assets\claude-white.ico
 UninstallDisplayIcon={app}\ClaudeGuard.exe
@@ -39,7 +39,7 @@ FinishedLabel=安装完成。请先编辑 runtime\settings.json 中的节点、�
 FinishedLabelNoIcons=安装完成。请先核对 runtime\settings.json 和 runtime\config.json，再启动 ClaudeGuard。
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"
-Name: "guardlaunch"; Description: "创建 Claude 和 Codex 专用桌面快捷方式（先检查防护再启动）"
+Name: "guardlaunch"; Description: "创建 Claude、Codex 和已安装的 Antigravity 专用桌面快捷方式（先检查防护再启动）"
 [Files]
 #ifdef Offline
 Source: "..\dist\setup-tools\mihomo.zip"; Flags: dontcopy nocompression
@@ -54,7 +54,6 @@ Source: "{#Stage}\empty"; DestDir: "{app}"; DestName: "ClaudeGuard.initial"; Che
 Source: "{tmp}\mihomo.exe"; DestDir: "{app}\Mihomo-B"; Flags: external ignoreversion
 Source: "{tmp}\settings.json"; DestDir: "{app}\runtime"; Flags: external onlyifdoesntexist uninsneveruninstall
 Source: "{tmp}\config.json"; DestDir: "{app}\runtime"; Flags: external onlyifdoesntexist uninsneveruninstall
-Source: "{#Stage}\Cleaner\*"; DestDir: "{app}\Cleaner"; Flags: ignoreversion recursesubdirs
 Source: "..\README.md"; DestDir: "{app}"
 Source: "..\LICENSE"; DestDir: "{app}"
 Source: "..\docs\third-party\THIRD_PARTY_NOTICES-*.txt"; DestDir: "{app}\docs\third-party"
@@ -63,7 +62,7 @@ Source: "..\docs\TROUBLESHOOTING.md"; DestDir: "{app}\docs"
 Source: "..\scripts\watch-desktop-proxy.ps1"; DestDir: "{app}\scripts"
 Source: "..\skills\claude-local-env\*"; DestDir: "{app}\skills\claude-local-env"; Flags: recursesubdirs
 Source: "{tmp}\Claude.ico"; DestDir: "{app}\Icons"; Flags: external skipifsourcedoesntexist ignoreversion
-Source: "..\assets\Codex-black-tile.ico"; DestDir: "{app}\Icons"; Flags: ignoreversion
+Source: "..\assets\Codex-white-tile.ico"; DestDir: "{app}\Icons"; Flags: ignoreversion
 #ifdef Smoke
 #define LinkDir "{app}"
 #else
@@ -71,7 +70,8 @@ Source: "..\assets\Codex-black-tile.ico"; DestDir: "{app}\Icons"; Flags: ignorev
 #endif
 [Icons]
 Name: "{#LinkDir}\Claude (Guard)"; Filename: "{app}\ClaudeGuard.exe"; Parameters: "--launch claude"; WorkingDir: "{app}"; IconFilename: "{code:LaunchIcon|Claude}"; Tasks: guardlaunch
-Name: "{#LinkDir}\Codex (Guard)"; Filename: "{app}\ClaudeGuard.exe"; Parameters: "--launch codex"; WorkingDir: "{app}"; IconFilename: "{app}\Icons\Codex-black-tile.ico"; Tasks: guardlaunch
+Name: "{#LinkDir}\Antigravity (Guard)"; Filename: "{app}\ClaudeGuard.exe"; Parameters: "--launch antigravity"; WorkingDir: "{app}"; IconFilename: "{localappdata}\Programs\antigravity\Antigravity.exe"; Tasks: guardlaunch; Check: HasAntigravity
+Name: "{#LinkDir}\Codex (Guard)"; Filename: "{app}\ClaudeGuard.exe"; Parameters: "--launch codex"; WorkingDir: "{app}"; IconFilename: "{app}\Icons\Codex-white-tile.ico"; Tasks: guardlaunch
 #ifndef Smoke
 Name: "{userprograms}\ClaudeGuard"; Filename: "{app}\ClaudeGuard.exe"; WorkingDir: "{app}"
 Name: "{userdesktop}\ClaudeGuard"; Filename: "{app}\ClaudeGuard.exe"; WorkingDir: "{app}"; Tasks: desktopicon
@@ -88,6 +88,11 @@ var
 procedure InitializeWizard;
 begin
   Downloads := CreateDownloadPage('准备 ClaudeGuard', '从官方发布页下载组件并核对 SHA-256', nil);
+end;
+
+function HasAntigravity: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{localappdata}\Programs\antigravity\Antigravity.exe'));
 end;
 
 function LaunchIcon(Name: String): String;
@@ -216,7 +221,7 @@ end;
 
 function UpdateReadyMemo(Space, NewLine, A, B, C, D, E, F: String): String;
 begin
-  Result := B + NewLine + F + NewLine + NewLine + '安装 Guard、专用 Mihomo 和文件清理器。请选用仅你自己可写的目录，并退出旧版 Guard。' +
+  Result := B + NewLine + F + NewLine + NewLine + '安装 Guard 和专用 Mihomo。请选用仅你自己可写的目录，并退出旧版 Guard。' +
     NewLine + NewLine + '在线版需要联网下载组件。缺少专用服务时会调用 ProxiFyre 官方安装包，安装系统服务、网络驱动及所需运行库，可能要求管理员权限或重启。已有服务必须专供 Guard 使用。' +
     NewLine + NewLine + '首次运行 Guard 可能写入常驻出站封锁。卸载会保留配置、用户文件、服务、驱动和防火墙规则。';
 end;

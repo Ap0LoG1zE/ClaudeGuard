@@ -16,7 +16,7 @@ namespace ClaudeGuard
             "core", "desktop", "expectedExitIP", "interface", "node", "port"
         };
         private static readonly HashSet<string> SettingsFields =
-            new HashSet<string>(SettingsFieldList, StringComparer.Ordinal) { "protectCodex", "protectClaudeCode" };
+            new HashSet<string>(SettingsFieldList, StringComparer.Ordinal) { "protectCodex", "protectClaudeCode", "protectAntigravity" };
 
         private static readonly HashSet<string> SsCiphers =
             new HashSet<string>(new string[] { "aes-128-gcm", "aes-256-gcm", "2022-blake3-aes-256-gcm" }, StringComparer.Ordinal);
@@ -66,7 +66,9 @@ namespace ClaudeGuard
         internal bool ProtectClaudeCode { get; private set; }
         internal bool AutoCodex { get; private set; }
         internal bool AutoClaudeCode { get; private set; }
-        internal bool HasExtras { get { return ProtectCodex || ProtectClaudeCode; } }
+        internal bool ProtectAntigravity { get; private set; }
+        internal bool AutoAntigravity { get; private set; }
+        internal bool HasExtras { get { return ProtectCodex || ProtectClaudeCode || ProtectAntigravity; } }
         internal string[] ExtraPaths = new string[0];
 
         static bool Enabled(Dictionary<string, object> root, string key)
@@ -78,10 +80,11 @@ namespace ClaudeGuard
         }
 
         // Optional apps are selected only after checking actual installed paths.
-        internal void SelectInstalled(bool codex, bool code)
+        internal void SelectInstalled(bool codex, bool code, bool antigravity)
         {
             if (AutoCodex) ProtectCodex = codex;
             if (AutoClaudeCode) ProtectClaudeCode = code;
+            if (AutoAntigravity) ProtectAntigravity = antigravity;
         }
 
         private TransparentConfig()
@@ -173,6 +176,8 @@ namespace ClaudeGuard
             bool managed = DesktopUpdate.IsManaged(desktop);
             result.AutoCodex = managed && !root.ContainsKey("protectCodex");
             result.AutoClaudeCode = managed && !root.ContainsKey("protectClaudeCode");
+            result.AutoAntigravity = managed && !root.ContainsKey("protectAntigravity");
+            result.ProtectAntigravity = Enabled(root, "protectAntigravity");
             result.ProtectCodex = codex;
             result.ProtectClaudeCode = code;
             result.Desktop = desktop;

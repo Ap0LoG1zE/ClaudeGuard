@@ -12,9 +12,8 @@ lib="$root/usr/lib/claude-guard"
 units="$root/usr/lib/systemd/user"
 apps="$root/usr/share/applications"
 doc="$root/usr/share/doc/claude-guard"
-mkdir -p "$lib/claudeguard_sanitize" "$root/usr/bin" "$units" "$apps" "$root/DEBIAN" "$doc"
-install -m 644 bridge.py strict_node.py verify_strict.py guard.py health.py probe.py signals.py stack.py supervisor.py tray.py uploads.py config.example.json ../src/sanitize_uploads.py "$lib"
-install -m 644 ../src/claudeguard_sanitize/*.py "$lib/claudeguard_sanitize"
+mkdir -p "$lib" "$root/usr/bin" "$units" "$apps" "$root/DEBIAN" "$doc"
+install -m 644 bridge.py strict_node.py verify_strict.py guard.py health.py probe.py signals.py stack.py supervisor.py tray.py config.example.json "$lib"
 mkdir -p "$lib/icons"
 install -m 644 icons/*.svg "$lib/icons"
 install -m 644 ../LICENSE "$doc/copyright"
@@ -33,13 +32,12 @@ exec /usr/bin/python3 /usr/lib/claude-guard/guard.py "$@"
 EOF
 chmod 755 "$lib/claude-guard"
 ln -s ../lib/claude-guard/claude-guard "$root/usr/bin/claude-guard"
-for mode in desktop check clean tray stack-only; do
+for mode in desktop check tray stack-only; do
     case "$mode" in
         tray) name="守护面板";;
         stack-only) name="启动 Clash 与守护";;
         desktop) name="Claude 桌面版";;
         check) name="检查出口";;
-        clean) name="清理文件";;
     esac
     cat > "$apps/claude-guard-$mode.desktop" <<EOF
 [Desktop Entry]
@@ -59,9 +57,9 @@ Section: utils
 Priority: optional
 Architecture: amd64
 Maintainer: ClaudeGuard Ubuntu contributors <noreply@users.noreply.github.com>
-Depends: libc6, python3 (>= 3.11), python3-gi, python3-yaml, python3-pypdf, gir1.2-gtk-3.0, gir1.2-appindicator3-0.1 | gir1.2-ayatanaappindicator3-0.1, bubblewrap, curl, libnotify-bin, iproute2, systemd, procps, libglib2.0-bin, xdg-utils, fontconfig, tzdata
+Depends: libc6, python3 (>= 3.11), python3-gi, python3-yaml, gir1.2-gtk-3.0, gir1.2-appindicator3-0.1 | gir1.2-ayatanaappindicator3-0.1, bubblewrap, curl, libnotify-bin, iproute2, systemd, procps, libglib2.0-bin, xdg-utils, fontconfig, tzdata
 Suggests: bpftool, nftables
-Description: Claude network supervisor and upload metadata cleaner
+Description: Claude network supervisor
  User-session launcher, GTK tray and optional system policy for Ubuntu.
 EOF
 dpkg-deb --root-owner-group --build "$root" "$out/claude-guard_${version}_amd64.deb"

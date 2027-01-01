@@ -31,7 +31,6 @@ LABELS = {
     "blocked": "已阻断",
     "stopped": "未运行",
 }
-UPLOADS = Path.home() / "ClaudeGuard"
 
 
 def run(*args):
@@ -176,13 +175,6 @@ def tray():
         ("环境诊断", ["signals"]),
         ("设置", ["settings"]),
         ("", []),
-        ("清理文件…", ["clean"]),
-        ("清理文件夹…", ["folder"]),
-        ("打开清理副本", ["open", "cleaned"]),
-        ("打开收件箱", ["open", "inbox"]),
-        ("打开隔离区", ["open", "quarantine"]),
-        ("查看报告", ["open", "reports"]),
-        ("", []),
         ("打开日志", ["open", "log"]),
         ("停止守护并冻结会话", ["stop"]),
         ("退出托盘，保留守护", []),
@@ -211,25 +203,7 @@ def tray():
 
 
 if __name__ == "__main__":
-    if sys.argv[1].startswith("choose-"):
-        folder = sys.argv[1] == "choose-folder"
-        picker = Gtk.FileChooserDialog(
-            title="选择要清理的目录" if folder else "选择要清理的文件",
-            action=Gtk.FileChooserAction.SELECT_FOLDER
-            if folder
-            else Gtk.FileChooserAction.OPEN,
-        )
-        picker.add_buttons(
-            "取消", Gtk.ResponseType.CANCEL, "清理副本", Gtk.ResponseType.OK
-        )
-        picker.set_select_multiple(True)
-        print(
-            json.dumps(
-                picker.get_filenames() if picker.run() == Gtk.ResponseType.OK else []
-            )
-        )
-        picker.destroy()
-    elif sys.argv[1] == "tray":
+    if sys.argv[1] == "tray":
         tray()
     else:
         panel(sys.argv[1])

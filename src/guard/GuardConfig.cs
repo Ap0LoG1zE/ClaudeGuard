@@ -12,9 +12,6 @@ namespace ClaudeGuard
         public List<string> allowedRegions = new List<string> { "Oregon" };
         public bool expectedTimeZoneCheck = true;
         public string expectedTimeZoneId = "Pacific Standard Time";
-        public string pythonExe = "";
-        public string sanitizerScript = "";
-        public bool allowUnsupportedPassThrough = false;
 
         public static GuardConfig Load(string path)
         {
@@ -24,19 +21,6 @@ namespace ClaudeGuard
             if (cfg == null) cfg = new GuardConfig();
             if (cfg.allowedCountries == null) cfg.allowedCountries = new List<string>();
             if (cfg.allowedRegions == null) cfg.allowedRegions = new List<string>();
-            // Upgrade portable users without rewriting their environment configuration.
-            if (GuardPaths.PortableRuntime != null && string.IsNullOrWhiteSpace(cfg.pythonExe) &&
-                string.IsNullOrWhiteSpace(cfg.sanitizerScript))
-            {
-                string cleaner = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Cleaner");
-                string runtime = Path.Combine(cleaner, "python.exe");
-                string script = Path.Combine(cleaner, "sanitize_uploads.py");
-                if (File.Exists(runtime) && File.Exists(script))
-                {
-                    cfg.pythonExe = runtime;
-                    cfg.sanitizerScript = script;
-                }
-            }
             return cfg;
         }
     }
@@ -82,14 +66,5 @@ namespace ClaudeGuard
         }
         public static string DefaultConfig { get { return Path.Combine(AppData, "config.json"); } }
         public static string LogFile { get { return Path.Combine(AppData, "logs", "guard-" + DateTime.Now.ToString("yyyyMMdd") + ".log"); } }
-        public static string UserData
-        {
-            get
-            {
-                string p = Path.Combine(AppData, "uploads");
-                Directory.CreateDirectory(p);
-                return p;
-            }
-        }
     }
 }

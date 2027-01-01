@@ -26,13 +26,14 @@ Write-Host "观察 $Seconds 秒。请从原版入口打开应用并产生联网�
 do {
     $clients = @{}
     $owners = @{}
-    foreach ($p in Get-Process -Name Claude,ChatGPT,Codex,([IO.Path]::GetFileNameWithoutExtension($core)) -ErrorAction SilentlyContinue) {
+    foreach ($p in Get-Process -Name Claude,ChatGPT,Codex,Antigravity,language_server,agy-desktop-helper,agy-desktop-rtc,([IO.Path]::GetFileNameWithoutExtension($core)) -ErrorAction SilentlyContinue) {
         try {
             $path = $p.Path
             if ($path -eq $core) { $owners[$p.Id] = $true }
             if ($paths -contains $path) {
                 $label = if ($path -match '\\(resources|bin\\[^\\]+)\\codex\.exe$') { 'Codex CLI' }
                     elseif ($path -match '\\claude-code\\') { 'Claude Code' }
+                    elseif ($path -match '\\Programs\\antigravity\\') { "Antigravity ($($p.ProcessName))" }
                     elseif ($path -eq $cfg.desktop) { 'Claude Desktop' } else { 'Codex Desktop' }
                 $clients[$p.Id] = $label
                 $processKey = "$label PID=$($p.Id)"

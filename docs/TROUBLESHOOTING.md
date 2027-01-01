@@ -17,7 +17,3 @@
 - **应用已暂停**　防火墙监测失败时，Guard 会尝试暂停受保护的进程。保持 Guard 运行，或重新启动 Guard。检查通过后会尝试恢复。可按 [防护测试说明](WINDOWS_TRANSPARENT.md) 核验封锁规则。
 - **显示运行中但请求超时**　启动参数和本机端口正常不能证明远端节点可用。检查节点与出口，使用 [连接检查脚本](../scripts/watch-desktop-proxy.ps1) 核对 TCP 对端。
 - **退出 Guard 后应用仍无法直连**　专用代理已停止，常驻防火墙规则保留。重新打开 Guard 并等待防护就绪。
-
-## 上传清理
-
-安装版自带清理器和运行环境。检查 `runtime\config.json` 中的 `pythonExe` 和 `sanitizerScript` 是否指向实际文件。源码环境使用 [清理器依赖清单](https://github.com/Ap0LoG1zE/ClaudeGuard/blob/main/src/requirements.txt)。

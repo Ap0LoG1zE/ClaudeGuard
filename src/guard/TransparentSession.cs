@@ -24,7 +24,8 @@ namespace ClaudeGuard
         }
 
 
-        Func<bool> takeLaunchRequest, takeCodex;
+        Func<bool> takeLaunchRequest, takeCodex, takeAntigravity;
+        Action antigravityAvailable;
         Action<DesktopHandoff.State> codexAvailable;
         int servicePid;
         FirewallWatch firewallWatch;
@@ -107,6 +108,7 @@ namespace ClaudeGuard
                 if (nic != null && p.ExitCode == 13) throw new InvalidDataException("Desktop 版本变更，正在重新加载防护。");
                 if (nic != null && p.ExitCode == 21) throw new InvalidDataException("无法验证 Codex 桌面程序。");
                 if (nic != null && p.ExitCode == 22) throw new InvalidDataException("找不到有效签名的 Claude Code。");
+                if (nic != null && p.ExitCode == 24) throw new InvalidDataException("Antigravity 安装不完整或 Google 签名验证失败。");
                 if (nic != null && p.ExitCode == 23) throw new InvalidDataException("附加程序已变化，正在重新检查。");
                 if (nic != null && p.ExitCode == 2) throw new InvalidDataException("指定的配置网卡未连接。");
                 if (nic != null && p.ExitCode == 5) throw new InvalidDataException("防火墙配置未启用或未使用本地规则，无法保证断网保护。");
@@ -137,8 +139,9 @@ namespace ClaudeGuard
             return session;
         }
 
-        internal static TransparentSession TryPrepare(TransparentConfig cfg)
+        internal static TransparentSession TryPrepare(TransparentConfig cfg, out string[] inventory)
         {
+            inventory = null;
             if (!DesktopUpdate.IsManaged(cfg.Desktop) || !File.Exists(cfg.Desktop) ||
                 File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ClaudeGuard.initial")) ||
                 !HasService()) return null;
@@ -149,10 +152,21 @@ namespace ClaudeGuard
                 session.Inspect(true, saved != null);
                 if (saved != null)
                 {
-                    // A version/path change must go through rule synchronization before startup.
-                    if (saved[0] != session.stamp.Targets) return null;
-                    session.QuickLocks = true;
-                    session.quickProxy = saved[1] == session.stamp.Proxy;
+                    if (saved[0] != session.stamp.Targets)
+                    {
+                        // Policy already matches. Audit the effective locks once for in-place upgrades.
+                        // Missing coverage throws and falls through to the normal repair path.
+                        string locks = Execute(@"WindowsPowerShell\v1.0\powershell.exe",
+                            "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(
+                            Encoding.Unicode.GetBytes("$ErrorActionPreference='Stop'\n$ProgressPreference='SilentlyContinue'\n" + TransparentPolicy.Query)), 30000, "");
+                        TransparentPolicy.VerifyAll(cfg, locks.Split(new[] {'\r','\n'}, StringSplitOptions.RemoveEmptyEntries)
+                            .Select(line => Encoding.Unicode.GetString(Convert.FromBase64String(line))).ToArray());
+                    }
+                    else
+                    {
+                        session.QuickLocks = true;
+                        session.quickProxy = saved[1] == session.stamp.Proxy;
+                    }
                 }
                 string expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
                     "ProxiFyre", "app-config.json");
@@ -162,12 +176,18 @@ namespace ClaudeGuard
             catch (InvalidDataException) { return null; }
             catch (IOException) { return null; }
             catch (AggregateException) { return null; }
+            finally
+            {
+                if (session.inventoryVerified) inventory = cfg.ExtraPaths;
+            }
         }
+
+        bool inventoryVerified;
 
         void Inspect(bool discover = false, bool skipFullAudit = false)
         {
             // Pass the user-supplied adapter name as data, never as PowerShell code.
-            string script = DesktopUpdate.CheckRegistration(cfg.Desktop) + (discover ? "" : CodexPackage.Check(cfg)) + @"
+            string script = DesktopUpdate.CheckRegistration(cfg.Desktop) + @"
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $up = @(Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | ForEach-Object Name)
@@ -183,16 +203,15 @@ $s.ProcessId
             Func<string> read = () => Execute(@"WindowsPowerShell\v1.0\powershell.exe",
                 "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script)),
                 skipFullAudit ? 25000 : 30000, String.Join(",", cfg.Interfaces));
-            string id;
-            if (discover)
-            {
-                // Independent read-only queries. Verify coverage against this exact inventory below.
-                var state = Task.Run(read);
-                var inventory = Task.Run(() => CodexPackage.Discover(cfg));
-                Task.WaitAll(state, inventory);
-                id = state.Result;
-            }
-            else id = read();
+            var state = Task.Run(read);
+            var inventory = Task.Run(() => CodexPackage.ReadPaths(cfg));
+            try { Task.WaitAll(state, inventory); }
+            catch (AggregateException e) { throw e.Flatten().InnerExceptions[0]; }
+            if (discover) CodexPackage.ApplyInventory(cfg, inventory.Result);
+            else if (!inventory.Result.SequenceEqual(cfg.ExtraPaths, StringComparer.Ordinal))
+                throw new InvalidDataException("附加程序已变化，正在重新检查。");
+            inventoryVerified = true;
+            string id = state.Result;
             var lines = id.Split(new[] {'\r', '\n'}, StringSplitOptions.RemoveEmptyEntries);
             if (lines.Length < 3 || lines[0].Length != cfg.Interfaces.Length || lines[0].Any(c => c != '0' && c != '1'))
                 throw new InvalidDataException("无法核对网卡列表。");
@@ -299,11 +318,11 @@ $s.ProcessId
 
         internal const string Paused = "防火墙异常，已暂停受保护的进程。请保持 Guard 运行或重新打开 Guard，防护检查通过后自动恢复。";
 
-        void LaunchDesktop(Process engine, string path, bool codex, bool automatic)
+        void LaunchDesktop(Process engine, string path, bool automatic)
         {
             cancel.ThrowIfCancellationRequested();
             Monitor(engine);
-            string name = codex ? "Codex" : "Claude Desktop";
+            string name = TransparentJob.TargetName(path);
             string reason = automatic ? "handoff" : "explicit";
             GuardLog.Write(name + " launch requested: " + reason);
             int port = AppProxy.LaunchPort(cfg, path);
@@ -311,25 +330,46 @@ $s.ProcessId
             Monitor(engine);
             cancel.ThrowIfCancellationRequested();
             Process started;
-            try { started = codex ? TransparentJob.StartCodex(path, port) : TransparentJob.StartClaude(path, port); }
+            try
+            {
+                started = Antigravity.Contains(path) ? TransparentJob.StartAntigravity(path, port) :
+                    name == "Codex" ? TransparentJob.StartCodex(path, port) : TransparentJob.StartClaude(path, port);
+            }
             catch (InvalidDataException ex)
             {
-                if (!codex) throw;
-                throw new CodexLaunchException(ex);
+                if (name == "Claude Desktop") throw;
+                throw new DesktopLaunchException(name, ex);
             }
             using (var child = started)
                 GuardLog.Write(name + " launched by Guard: PID=" + child.Id + " loopback port=" + port + " reason=" + reason);
         }
 
-        sealed class CodexLaunchException : Exception
+        sealed class DesktopLaunchException : Exception
         {
-            internal CodexLaunchException(Exception cause) : base("Codex 启动失败。" + cause.Message, cause) {}
+            internal DesktopLaunchException(string name, Exception cause) : base(name + " 启动失败。" + cause.Message, cause) {}
         }
         internal const string Waiting = "等待 Claude Desktop 完全退出后重新启动。";
         internal const string Unknown = "无法确认 Claude Desktop 启动参数。";
         internal const string Checking = "正在核对 Claude Desktop 启动参数。";
         internal const string Prompt = "请保存工作并完全退出 ";
         internal static bool IsPrompt(string text) { return text.StartsWith(Prompt, StringComparison.Ordinal); }
+
+        DesktopHandoff.State PollOptional(string name, DesktopHandoff handoff, Func<bool> take,
+            Action launch, Action prompt, Action<DesktopHandoff.State> notify, DesktopHandoff.State? previous)
+        {
+            bool requested = take != null && take();
+            DesktopHandoff.State current;
+            try { current = handoff.Poll(requested, launch, prompt); }
+            catch (DesktopLaunchException ex)
+            {
+                GuardLog.Write(ex.Message);
+                Stage(ex.Message);
+                current = DesktopHandoff.State.Idle;
+            }
+            if (previous != current) GuardLog.Write(name + " desktop state: " + current);
+            if (notify != null && (requested || previous != current)) notify(current);
+            return current;
+        }
 
         void Supervise(Process engine)
         {
@@ -339,8 +379,9 @@ $s.ProcessId
                 : new string[0];
             var desktop = new DesktopHandoff(desktopPaths, cfg.Port, false);
             var codex = new DesktopHandoff(codexPaths, cfg.Port, true);
-            Action launchCodex = () => LaunchDesktop(engine, cfg.ExtraPaths[0], true, codex.Pending);
-            Action launchClaude = () => LaunchDesktop(engine, cfg.Desktop, false, desktop.Pending);
+            Action launchCodex = () => LaunchDesktop(engine, cfg.ExtraPaths[0], codex.Pending);
+            Action launchClaude = () => LaunchDesktop(engine, cfg.Desktop, desktop.Pending);
+            if (cfg.ProtectAntigravity && antigravityAvailable != null) antigravityAvailable();
             DesktopHandoff.State? previousCodex = null;
             var timer = Stopwatch.StartNew();
             Task check = null;
@@ -357,28 +398,20 @@ $s.ProcessId
                 }
                 if (check == null && timer.Elapsed.TotalSeconds >= 30)
                     check = Task.Run((Action)Recheck);
-                bool promptCodex = false, promptClaude = false;
+                var prompts = new System.Collections.Generic.List<string>();
                 if (cfg.ProtectCodex)
+                    previousCodex = PollOptional("Codex", codex, takeCodex, launchCodex,
+                        () => prompts.Add("Codex"), codexAvailable, previousCodex);
+                if (cfg.ProtectAntigravity && takeAntigravity != null && takeAntigravity())
                 {
-                    bool request = takeCodex != null && takeCodex();
-                    DesktopHandoff.State current;
-                    try { current = codex.Poll(request, launchCodex, () => promptCodex = true); }
-                    catch (CodexLaunchException ex)
-                    {
-                        GuardLog.Write(ex.Message);
-                        Stage(ex.Message);
-                        current = DesktopHandoff.State.Idle;
-                    }
-                    if (previousCodex != current) GuardLog.Write("Codex desktop state: " + current);
-                    if (codexAvailable != null && (request || previousCodex != current))
-                        codexAvailable(current);
-                    previousCodex = current;
+                    try { LaunchDesktop(engine, Antigravity.Desktop, false); }
+                    catch (DesktopLaunchException ex) { GuardLog.Write(ex.Message); Stage(ex.Message); }
+                    if (antigravityAvailable != null) antigravityAvailable();
                 }
                 bool requested = takeLaunchRequest != null && takeLaunchRequest();
-                var state = desktop.Poll(requested, launchClaude, () => promptClaude = true);
-                if (promptCodex || promptClaude)
-                    Stage(Prompt + (promptCodex && promptClaude ? "Codex 和 Claude Desktop" :
-                        promptCodex ? "Codex" : "Claude Desktop") + "。Guard 会在应用退出后通过专用代理重新启动。");
+                var state = desktop.Poll(requested, launchClaude, () => prompts.Add("Claude Desktop"));
+                if (prompts.Count > 0)
+                    Stage(Prompt + String.Join("、", prompts) + "。Guard 会在应用退出后通过专用代理重新启动。");
                 string status = state == DesktopHandoff.State.Idle ? Ready :
                     state == DesktopHandoff.State.Running ? Running :
                     state == DesktopHandoff.State.Waiting ? Waiting :
@@ -448,7 +481,12 @@ $s.ProcessId
 
         string Request(string purpose, string url, string flags, int seconds)
         {
-            cancel.ThrowIfCancellationRequested();
+            return RequestWithToken(purpose, url, flags, seconds, cancel);
+        }
+
+        string RequestWithToken(string purpose, string url, string flags, int seconds, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
             string summary = "Network " + purpose + " interface=" + activeInterface + " port=" + cfg.Port +
                 " host=" + new Uri(url).Host + " limitSec=" + seconds;
             GuardLog.Write(summary + " start");
@@ -458,7 +496,7 @@ $s.ProcessId
                 " --write-out \"\\nCG_TIMES:%{http_code},%{time_connect},%{time_appconnect},%{time_starttransfer},%{time_total}\" " + url;
             try
             {
-                return RunCommand("curl.exe", args, seconds * 1000 + 2000, null, cancel,
+                return RunCommand("curl.exe", args, seconds * 1000 + 2000, null, token,
                     (code, stats) => GuardLog.Write(summary + " " + ProbeDetails(code, stats) + " elapsedMs=" + elapsed.ElapsedMilliseconds));
             }
             catch (System.ComponentModel.Win32Exception e)
@@ -470,17 +508,46 @@ $s.ProcessId
 
         bool ProxyReachable()
         {
-            foreach (var url in new[] { "https://www.microsoft.com/", "https://www.cloudflare.com/" })
+            return FirstReachable(cancel, (url, token) => {
+                RequestWithToken("probe", url, "--head --output NUL", 10, token);
+            });
+        }
+
+        // Give a fast primary a head start. Drain both curl processes before changing adapters.
+        internal static bool FirstReachable(CancellationToken stop, Action<string,CancellationToken> request)
+        {
+            using (var race = CancellationTokenSource.CreateLinkedTokenSource(stop))
             {
-                cancel.ThrowIfCancellationRequested();
+                Func<string,bool> attempt = url => {
+                    try
+                    {
+                        request(url, race.Token);
+                        race.Cancel();
+                        return true;
+                    }
+                    catch (InvalidDataException) { return false; }
+                    catch (OperationCanceledException) { if (!race.IsCancellationRequested) throw; return false; }
+                };
+                stop.ThrowIfCancellationRequested();
+                var first = Task.Run(() => attempt("https://www.microsoft.com/"));
+                bool backup = false;
                 try
                 {
-                    Request("probe", url, "--head --output NUL", 10);
-                    return true;
+                    bool pending = Task.WaitAny(new Task[] { first }, 750) < 0;
+                    if ((pending || !first.GetAwaiter().GetResult()) && !race.IsCancellationRequested)
+                        backup = attempt("https://www.cloudflare.com/");
                 }
-                catch (InvalidDataException) { }
+                catch
+                {
+                    race.Cancel();
+                    first.GetAwaiter().GetResult();
+                    throw;
+                }
+                // A failed backup must not cancel a still viable primary.
+                bool primary = first.GetAwaiter().GetResult();
+                stop.ThrowIfCancellationRequested();
+                return primary || backup;
             }
-            return false;
         }
 
         bool TryCore(bool checkOnly)
@@ -556,7 +623,8 @@ $s.ProcessId
         }
 
         internal static void Run(TransparentConfig cfg, bool checkOnly, CancellationToken token = default(CancellationToken), IProgress<string> progress = null, Func<bool> takeLaunchRequest = null,
-            Func<bool> takeCodex = null, Action<DesktopHandoff.State> codexAvailable = null, TransparentSession prepared = null)
+            Func<bool> takeCodex = null, Action<DesktopHandoff.State> codexAvailable = null, TransparentSession prepared = null,
+            Func<bool> takeAntigravity = null, Action antigravityAvailable = null)
         {
             if (cfg.ExpectedExitIP == null) throw new InvalidDataException("请先确认出口地址。");
             if (TransparentDesktop.Admin()) throw new InvalidDataException("请使用普通用户运行。");
@@ -569,6 +637,8 @@ $s.ProcessId
             session.progress = progress;
             session.takeLaunchRequest = takeLaunchRequest;
             session.takeCodex = takeCodex;
+            session.takeAntigravity = takeAntigravity;
+            session.antigravityAvailable = antigravityAvailable;
             session.codexAvailable = codexAvailable;
             try
             {

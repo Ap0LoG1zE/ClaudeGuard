@@ -11,7 +11,7 @@ import uuid
 from pathlib import Path
 
 from bridge import Gate, relay
-from health import LOCAL, ROOT, load, status, verify, write
+from health import LOCAL, ROOT, STATE, load, status, verify, write
 from supervisor import UNIT, ctl, monitor, ready, supervise
 
 PORT = 17897
@@ -132,7 +132,7 @@ async def main(mode="desktop", *args):
         print("""claude-guard desktop | code [ARGS] | edge | node [ARGS] | run COMMAND [ARGS]
 claude-guard tray | stack-only | stack | settings | details | signals | nodes
 claude-guard check [--out PATH] | test | status | refresh | stop | unblock
-claude-guard clean [FILES...] | folder | inbox | open {inbox,cleaned,originals,quarantine,reports,log}""")
+claude-guard open log""")
         return 0
     if mode == "node":
         mode = "run"
@@ -168,22 +168,8 @@ claude-guard clean [FILES...] | folder | inbox | open {inbox,cleaned,originals,q
         if mode == "stack-only":
             return 0
         mode = "desktop"
-    if mode in ("clean", "folder", "inbox", "inbox-watch", "open"):
-        import uploads
-
-        if mode == "open":
-            return uploads.open_item(*args)
-        if mode == "inbox-watch":
-            return uploads.watch()
-        if mode != "inbox" and not args:
-            args = uploads.select(mode == "folder")
-            if not args:
-                return 0
-        result = uploads.process(args, mode == "inbox")
-        if result:
-            report(result[0])
-            return result[1]
-        return 0
+    if mode == "open" and args == ("log",):
+        return subprocess.call(["xdg-open", STATE / "guard.log"])
     if mode == "daemon":
         try:
             await supervise()

@@ -102,8 +102,8 @@ try {
     if ($null -ne $type.GetMethod('ShowProxy', $anyInstance)) {
         throw 'Pending integration: TrayContext is still the legacy visible-window implementation; refusing to instantiate it'
     }
-    $ctor = $type.GetConstructor($anyInstance, $null, [Type[]]@($asm.GetType('ClaudeGuard.GuardConfig', $true), [System.Threading.EventWaitHandle]), $null)
-    if ($null -eq $ctor) { throw 'TrayContext(GuardConfig, EventWaitHandle) constructor not found' }
+    $ctor = $type.GetConstructor($anyInstance, $null, [Type[]]@([System.Threading.EventWaitHandle]), $null)
+    if ($null -eq $ctor) { throw 'TrayContext(EventWaitHandle) constructor not found' }
 
     foreach ($name in @('LOCALAPPDATA', 'APPDATA', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'TEMP', 'TMP', 'CLAUDEGUARD_RUNTIME')) {
         $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
@@ -115,16 +115,11 @@ try {
     [Environment]::SetEnvironmentVariable('HOMEDRIVE', $homeRoot.TrimEnd('\'), 'Process')
     [Environment]::SetEnvironmentVariable('HOMEPATH', $profileDir.Substring($homeRoot.Length - 1), 'Process')
 
-    $configType = $asm.GetType('ClaudeGuard.GuardConfig', $true)
-    $config = [Activator]::CreateInstance($configType, $true)
-    $syntheticTools = Join-Path $envRoot 'SyntheticTools'
-    $config.pythonExe = Join-Path $syntheticTools 'python.exe'
-    $config.sanitizerScript = Join-Path $syntheticTools 'sanitize_uploads.py'
     $show = New-Object System.Threading.EventWaitHandle -ArgumentList @($false, [System.Threading.EventResetMode]::AutoReset)
 
     $before = @(Get-SettingsSnapshot)
     if ($before.Count -ne 0) { throw 'Synthetic settings sandbox was not empty before init' }
-    $ctx = $ctor.Invoke([object[]]@($config.PSObject.BaseObject, $show.PSObject.BaseObject))
+    $ctx = $ctor.Invoke([object[]]@($show.PSObject.BaseObject))
     if ($null -eq $ctx) { throw 'TrayContext constructor returned null' }
 
     $menu = $menuField.GetValue($ctx)
@@ -158,25 +153,24 @@ try {
 
     $items = @()
     for ($i = 0; $i -lt $menu.Items.Count; $i++) { $items += $menu.Items[$i] }
-    $firstFileTool = 4
-    $tools = $items[4]
-    if ($tools.Text -cne '上传工具' -or $tools.DropDownItems.Count -ne 6) { throw 'Missing upload submenu' }
-    $entries = @($tools.DropDownItems | Where-Object { $_ -is [Windows.Forms.ToolStripMenuItem] } | ForEach-Object { $_.Text })
-    if (($entries -join '|') -cne '清理文件…|清理文件夹…|打开安全上传区|打开收件箱|打开隔离区') { throw 'Missing file actions' }
     if ($items.Count -ne 8 -or $items[5].Text -cne '运行日志' -or $items[6] -isnot [Windows.Forms.ToolStripSeparator]) { throw 'Unexpected top-level menu' }
-    $prefix = @($items[0..($firstFileTool - 1)])
-    $status = $prefix[0]
+    $status = $items[0]
     if ($status -is [System.Windows.Forms.ToolStripSeparator] -or $status -isnot [System.Windows.Forms.ToolStripMenuItem]) { throw 'First tray item must be the status item' }
     if ([string]::IsNullOrWhiteSpace([string]$status.Text)) { throw 'Status item must have non-empty text' }
     if ($status.Enabled) { throw 'Status item must be disabled' }
     if ($items[1].Text -cne '启动 Claude Desktop' -or $items[1].Enabled) { throw 'Expected disabled Desktop action' }
     if ($items[2].Text -cne '启动 Codex' -or $items[2].Enabled) { throw 'Expected disabled Codex action' }
-    if ($items[3] -isnot [Windows.Forms.ToolStripSeparator]) { throw 'Missing launch group separator' }
+    if ($items[3].Text -cne '启动 Antigravity' -or $items[3].Enabled) { throw 'Expected disabled Antigravity action' }
+    if ($items[4] -isnot [Windows.Forms.ToolStripSeparator]) { throw 'Missing launch group separator' }
     if (@($items | Where-Object { $_ -is [System.Windows.Forms.ToolStripMenuItem] -and [string]$_.Text -ceq '停止' }).Count -ne 0) { throw 'Stop menu must not be present' }
     $exitItems = @($items | Where-Object { $_ -is [System.Windows.Forms.ToolStripMenuItem] -and [string]$_.Text -ceq '退出 ClaudeGuard' })
     if ($exitItems.Count -ne 1 -or -not $exitItems[0].Enabled) { throw 'Normal enabled 退出 ClaudeGuard item must be retained' }
     # Simulate readiness updates without starting any application or network task.
     $controller = $type.GetField('transparent', $anyInstance).GetValue($ctx)
+    $agSignal = $asm.GetType('ClaudeGuard.Program').GetMethod('LaunchEvent',[Reflection.BindingFlags]'Static,NonPublic')
+    if ($agSignal.Invoke($null, (, [string[]]@('--launch','antigravity'))) -cne 'Local\ClaudeGuard.Launch.Antigravity') { throw 'Antigravity shortcut not recognized' }
+    $controller.GetType().GetMethod('QueueAntigravity',$anyInstance).Invoke($controller,@())
+    if ($controller.GetType().GetField('agRequested',$anyInstance).GetValue($controller) -ne 1) {throw 'Antigravity startup request lost'}
     $setCodex = $controller.GetType().GetMethod('SetCodex', $anyInstance)
     $controller.GetType().GetMethod('CodexStatus', $anyInstance).Invoke($controller, @('未启用'))
     if ($menu.Items[2].Enabled -or $menu.Items[2].Tag -cne '未启用') { throw 'Inactive Codex action is unsafe' }
@@ -184,7 +178,7 @@ try {
     if ($menu.Items[2].Text -cne '启动 Codex' -or !$menu.Items[2].Enabled) { throw 'Codex launch unavailable after opt-in' }
     $setCodex.Invoke($controller, @($false))
     if ($menu.Items.Count -ne 8 -or $menu.Items[2].Tag -cne '运行中' -or $menu.Items[2].Enabled) { throw 'Codex launch state or menu duplication' }
-    if ($menu.DropShadowEnabled -or $items[$firstFileTool].DropDown.DropShadowEnabled) { throw 'Directional shadow still enabled' }
+    if ($menu.DropShadowEnabled) { throw 'Directional shadow still enabled' }
     $draw = $asm.GetType('ClaudeGuard.MenuShadow',$true).GetMethod('Draw',[Reflection.BindingFlags]'NonPublic,Static')
     $shadow = $draw.Invoke($null,@([Drawing.Size]::new(200,100),14,8))
     try {

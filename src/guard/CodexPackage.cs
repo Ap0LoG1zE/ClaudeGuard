@@ -80,18 +80,32 @@ foreach ($build in $builds) {
 if (!$found -and (!$autoCode -or $builds.Count)) {exit 22}
 ";
 
-        static string Inventory(TransparentConfig cfg)
+        static string[] Queries(TransparentConfig cfg)
+        {
+            return new[] {
+                cfg.ProtectCodex || cfg.AutoCodex ? FindCodex : "",
+                cfg.ProtectClaudeCode || cfg.AutoClaudeCode ? FindCode : "",
+                cfg.ProtectAntigravity || cfg.AutoAntigravity ? Antigravity.Inventory(cfg.AutoAntigravity) : ""
+            }.Where(q => q.Length != 0).ToArray();
+        }
+
+        static string Inventory(TransparentConfig cfg, string query = null)
         {
             return "$ErrorActionPreference='Stop'\n$ProgressPreference='SilentlyContinue'\n$extra=@()\n" +
                 "$autoCodex=$" + cfg.AutoCodex + "\n$autoCode=$" + cfg.AutoClaudeCode + "\n" +
-                (cfg.ProtectCodex || cfg.AutoCodex ? FindCodex : "") +
-                (cfg.ProtectClaudeCode || cfg.AutoClaudeCode ? FindCode : "") +
+                (query ?? String.Concat(Queries(cfg))) +
                 "foreach ($item in $extra) {if (![IO.File]::Exists($item)) {exit 23}}\n";
         }
 
         internal static bool ValidPaths(string[] paths)
         {
             if (paths == null || paths.Any(String.IsNullOrEmpty)) return false;
+            if (paths.Any(Antigravity.Contains))
+            {
+                int offset = paths.Length - Antigravity.Paths.Length;
+                if (offset < 0 || !paths.Skip(offset).SequenceEqual(Antigravity.Paths, StringComparer.OrdinalIgnoreCase)) return false;
+                paths = paths.Take(offset).ToArray();
+            }
             int start = 0;
             if (paths.Length >= 2 && paths[0].StartsWith(Apps + "\\", StringComparison.OrdinalIgnoreCase))
             {
@@ -115,7 +129,7 @@ if (!$found -and (!$autoCode -or $builds.Count)) {exit 22}
 
         internal static bool DiscoveryRequired(TransparentConfig cfg)
         {
-            return cfg.HasExtras || cfg.AutoCodex || cfg.AutoClaudeCode;
+            return cfg.HasExtras || cfg.AutoCodex || cfg.AutoClaudeCode || cfg.AutoAntigravity;
         }
 
         internal static string DiscoveryInventory(TransparentConfig cfg)
@@ -134,11 +148,29 @@ if (!$found -and (!$autoCode -or $builds.Count)) {exit 22}
 
         internal static void Discover(TransparentConfig cfg)
         {
-            if (!DiscoveryRequired(cfg)) return;
-            string script = DiscoveryInventory(cfg) + "[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(($extra -join '|')))";
-            string result = TransparentSession.Execute(@"WindowsPowerShell\v1.0\powershell.exe",
-                "-NoProfile -NonInteractive -EncodedCommand " + Encode(script), 30000, "");
-            ApplyDiscovery(cfg, result);
+            ApplyInventory(cfg, ReadPaths(cfg));
+        }
+
+        // Only split read-only checks. Elevated scripts still revalidate all targets together.
+        internal static string[] ReadPaths(TransparentConfig cfg)
+        {
+            if (!DiscoveryRequired(cfg)) return new string[0];
+            if (!DesktopUpdate.IsManaged(cfg.Desktop)) throw new InvalidDataException("附加防护需要已注册的 Claude Desktop。");
+            var queries = Queries(cfg);
+            var results = new string[queries.Length][];
+            try
+            {
+                System.Threading.Tasks.Parallel.For(0, queries.Length, index => {
+                    string script = Inventory(cfg, queries[index]) +
+                        "[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(($extra -join '|')))";
+                    string result = TransparentSession.Execute(@"WindowsPowerShell\v1.0\powershell.exe",
+                        "-NoProfile -NonInteractive -EncodedCommand " + Encode(script), 30000, "");
+                    results[index] = result.Length == 0 ? new string[0] :
+                        Encoding.Unicode.GetString(Convert.FromBase64String(result)).Split('|');
+                });
+            }
+            catch (AggregateException e) { throw e.Flatten().InnerExceptions[0]; }
+            return results.SelectMany(group => group).ToArray();
         }
 
         internal static void ApplyInventory(TransparentConfig cfg, string[] paths)
@@ -146,8 +178,9 @@ if (!$found -and (!$autoCode -or $builds.Count)) {exit 22}
             if (!ValidPaths(paths)) throw new InvalidDataException("附加防护路径无效。");
             bool codex = paths.Any(p => p.StartsWith(Apps + "\\", StringComparison.OrdinalIgnoreCase));
             bool code = paths.Any(p => p.StartsWith(Code + "\\", StringComparison.OrdinalIgnoreCase));
-            cfg.SelectInstalled(codex, code);
-            if (cfg.ProtectCodex != codex || cfg.ProtectClaudeCode != code)
+            bool ag = paths.Any(Antigravity.Contains);
+            cfg.SelectInstalled(codex, code, ag);
+            if (cfg.ProtectCodex != codex || cfg.ProtectClaudeCode != code || cfg.ProtectAntigravity != ag)
                 throw new InvalidDataException("附加防护路径无效。");
             cfg.ExtraPaths = paths;
         }
@@ -156,10 +189,12 @@ if (!$found -and (!$autoCode -or $builds.Count)) {exit 22}
 
         internal static string Check(TransparentConfig cfg)
         {
-            if (!cfg.HasExtras && !cfg.AutoCodex && !cfg.AutoClaudeCode) return "$extra=@()\n";
+            if (!DiscoveryRequired(cfg)) return "$extra=@()\n";
             if (cfg.HasExtras && cfg.ExtraPaths.Length == 0) throw new InvalidDataException("附加程序未完成识别。");
-            return Inventory(cfg) + "if (($extra -join '|') -ne [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('" +
-                Encode(String.Join("|",cfg.ExtraPaths)) + "'))) {exit 23}\n";
+            // Keep the UAC command short even with multiple installed CLI versions.
+            string digest = StartupStamp.Hash(String.Join("|",cfg.ExtraPaths));
+            return Inventory(cfg) + "$digest=[Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes(($extra -join '|')))\n" +
+                "if ([BitConverter]::ToString($digest).Replace('-','') -ne '" + digest + "') {exit 23}\n";
         }
     }
 }

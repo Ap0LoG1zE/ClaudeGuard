@@ -84,8 +84,7 @@ internal static class Prepare
             }
             Template("transparent.example.json","settings.json","desktop",desktop,
                 "core", Path.Combine(destination,@"Mihomo-B\mihomo.exe"));
-            Template("environment.example.json","config.json","pythonExe",Path.Combine(destination,@"Cleaner\python.exe"),
-                "sanitizerScript",Path.Combine(destination,@"Cleaner\sanitize_uploads.py"));
+            Template("environment.example.json","config.json");
             return 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e.Message); return 13; }

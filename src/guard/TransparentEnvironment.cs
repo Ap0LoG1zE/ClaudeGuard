@@ -30,7 +30,11 @@ namespace ClaudeGuard
         {
             var options = GuardConfig.Load(GuardPaths.DefaultConfig);
             CheckAdapterAndTimeZone(options, adapter);
-            var fp = FingerprintChecker.Check();
+            ValidateFingerprint(options, FingerprintChecker.Check());
+        }
+
+        internal static void ValidateFingerprint(GuardConfig options, FingerprintReport fp)
+        {
             if (!fp.available || fp.band != "low")
                 throw new InvalidDataException("原版环境综合检查未通过。");
             foreach (string key in new[] {"timezone","timezoneOffset","language","intlLocale","webrtcLeak"})
@@ -45,6 +49,14 @@ namespace ClaudeGuard
                     if (signal.state != FingerprintChecker.WebRtcClean)
                         throw new InvalidDataException("环境检查未通过：" + signal.label);
                 }
+                // Keep the original offset contribution in the report and overall risk band.
+                if (key == "timezoneOffset" && signal.raw == "UTC+8" &&
+                    options.expectedTimeZoneCheck &&
+                    String.Equals(options.expectedTimeZoneId, "Taipei Standard Time", StringComparison.OrdinalIgnoreCase) &&
+                    options.allowedCountries.Count == 1 &&
+                    String.Equals(options.allowedCountries[0], "TW", StringComparison.OrdinalIgnoreCase) &&
+                    fp.signals.Any(s => s.id == "timezone" && s.raw == "Asia/Taipei"))
+                    continue;
                 if (signal.score > 0)
                     throw new InvalidDataException("环境检查未通过：" + signal.label);
             }

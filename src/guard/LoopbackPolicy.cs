@@ -251,7 +251,9 @@ namespace ClaudeGuard
 
         static string[] Targets(TransparentConfig cfg)
         {
-            return FirewallWatch.RequiredRules(cfg).Values.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToArray();
+            // Antigravity hosts its UI and host bridge on dynamic loopback ports.
+            return FirewallWatch.RequiredRules(cfg).Values.Where(p => !Antigravity.Contains(p))
+                .OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToArray();
         }
         internal static int Command(string[] args)
         {

@@ -136,6 +136,16 @@ namespace ClaudeGuard
 
         static string CodexArgument(int port) { return "--proxy-server=" + AppProxy.Endpoint(port); }
 
+        internal static string AntigravityArgument(int port) { return "--proxy-server=" + AppProxy.Endpoint(port); }
+
+        internal static Process StartAntigravity(string exe, int port)
+        {
+            if (!String.Equals(exe, Antigravity.Desktop, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Antigravity 主程序路径不匹配。");
+            try { return StartWithProxy(exe, AntigravityArgument(port), Path.GetDirectoryName(exe), port); }
+            catch (Win32Exception ex) { throw new InvalidDataException("Windows 错误 " + ex.NativeErrorCode, ex); }
+        }
+
         internal static Process StartCodex(string exe, int port)
         {
             try { return LaunchCodex(exe, port, false); }
@@ -213,6 +223,7 @@ namespace ClaudeGuard
 
         internal static string TargetName(string executable)
         {
+            if (Antigravity.Contains(executable)) return "Antigravity";
             if (executable.IndexOf(@"\claude-code\", StringComparison.OrdinalIgnoreCase) >= 0) return "Claude Code";
             if (Path.GetFileName(executable).Equals("Claude.exe", StringComparison.OrdinalIgnoreCase)) return "Claude Desktop";
             return executable.EndsWith(@"\resources\codex.exe", StringComparison.OrdinalIgnoreCase) ||

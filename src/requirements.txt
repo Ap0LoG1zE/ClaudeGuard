@@ -1,7 +1,0 @@
-Pillow
-pypdf
-lxml
-python-docx
-openpyxl
-python-pptx
-

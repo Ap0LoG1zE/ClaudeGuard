@@ -4,20 +4,16 @@
 
 ## 自动化
 
-从仓库根目录执行。前三行使用隔离环境安装上游测试依赖。Ubuntu 单元测试不访问实时出口，不改用户配置，进程测试仅暂停自己的临时 sleep 副本。
+从仓库根目录执行。Ubuntu 单元测试不访问实时出口，不改用户配置，进程测试仅暂停自己的临时 sleep 副本。
 
 ```bash
-python3 -m venv /tmp/cg-tests
-/tmp/cg-tests/bin/pip install -r src/requirements.txt
-/tmp/cg-tests/bin/python tests/test_sanitizer.py
 (cd ubuntu && python3 -m unittest -v)
 ```
 
 | 项目 | 结果 |
 |---|---|
-| Ubuntu 23 项 | 通过，涵盖转发切断与恢复、配置、时效、双路径失败策略、地区、IPv6、系统代理、备用接口、语言信号、pidfd 暂停和恢复、模拟冷启动、清理和隔离 |
-| 上游清理器 15 项 | 通过，包括预期隔离的 PSD |
-| 用户级安装 | 在临时 HOME 安装与卸载，检查配置、原件与报告保留 |
+| Ubuntu 23 项 | 通过，涵盖转发切断与恢复、配置、时效、双路径失败策略、地区、IPv6、系统代理、备用接口、语言信号、pidfd 暂停和恢复 |
+| 用户级安装 | 在临时 HOME 安装与卸载，检查配置保留 |
 | 构建 | 包内容检查、desktop-file-validate、APT 模拟安装、虚拟机解包 |
 
 ## 桌面实机

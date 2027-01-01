@@ -12,12 +12,16 @@ if($LASTEXITCODE){throw 'Smoke compile failed'}
 $dir=Join-Path $root ("dist\中文 test "+[guid]::NewGuid().ToString('N')+'\ClaudeGuard')
 function Test-LaunchIcons {
     $shell=New-Object -ComObject WScript.Shell
-    foreach($name in 'Claude','Codex'){
+    $names=@('Claude','Codex')
+    $ag="$env:LOCALAPPDATA\Programs\antigravity\Antigravity.exe"
+    if(Test-Path $ag){$names+='Antigravity'}
+    foreach($name in $names){
         $link=$shell.CreateShortcut("$dir\$name (Guard).lnk")
         $icon="$dir\Icons\$name.ico"
+        if($name -eq 'Antigravity'){ $icon=$ag }
         if($name -eq 'Codex'){
-            $icon="$dir\Icons\Codex-black-tile.ico"
-            if((Get-FileHash $icon).Hash -ne (Get-FileHash "$root\assets\Codex-black-tile.ico").Hash){ throw "Codex icon mismatch" }
+            $icon="$dir\Icons\Codex-white-tile.ico"
+            if((Get-FileHash $icon).Hash -ne (Get-FileHash "$root\assets\Codex-white-tile.ico").Hash){ throw "Codex icon mismatch" }
         }
         if($link.TargetPath -ne "$dir\ClaudeGuard.exe" -or $link.Arguments -cne "--launch $($name.ToLowerInvariant())" -or
            !(Test-Path $icon) -or $link.IconLocation -ne "$icon,0"){throw "Incorrect $name shortcut $($link.IconLocation)"}
@@ -41,13 +45,10 @@ if($settings.core -ne "$dir\Mihomo-B\mihomo.exe" -or !(Test-Path $settings.core)
     $cfg.PSObject.Properties.Name -contains 'requireSystemProxy' -or
     (Test-Path "$dir\Prepare.exe") -or (Test-Path "$dir\ClaudeGuard.initial")){throw 'Unexpected install layout'}
 if((Get-FileHash "$dir\ClaudeGuard.exe").Hash -ne (Get-FileHash dist/setup-stage/bin/ClaudeGuard.exe).Hash){throw 'Binary mismatch'}
-& $cfg.pythonExe -B $cfg.sanitizerScript --help | Out-Null
-if($LASTEXITCODE){throw 'Cleaner entry point failed'}
-& $cfg.pythonExe -B tests/test_sanitizer.py
-if($LASTEXITCODE){throw 'Cleaner tests failed'}
+if((Test-Path "$dir\Cleaner") -or $cfg.PSObject.Properties.Name -contains 'pythonExe'){throw 'Obsolete dependencies installed'}
 $files=@("$dir\runtime\settings.json","$dir\runtime\config.json")
 foreach($file in $files){Add-Content -LiteralPath $file -Value ' ' -Encoding utf8}
 $before=(Get-FileHash -LiteralPath $files).Hash -join ','
 Install-TestBuild
 if($before -ne ((Get-FileHash -LiteralPath $files).Hash -join ',')){throw 'Upgrade touched configuration'}
-"Install, cleaner and upgrade passed in $dir"
+"Install and upgrade passed in $dir"

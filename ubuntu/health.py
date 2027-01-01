@@ -19,6 +19,8 @@ DEFAULT = json.loads((ROOT / "config.example.json").read_text())
 
 
 def validate(values):
+    if isinstance(values, dict):
+        values = {k: v for k, v in values.items() if k not in ("inbox_seconds", "allow_unclean")}
     if not isinstance(values, dict) or values.keys() - DEFAULT.keys():
         raise ValueError("未知配置项，请核对 config.example.json")
     cfg = DEFAULT | values
@@ -36,7 +38,6 @@ def validate(values):
         ("check_seconds", 5, 3600),
         ("request_timeout", 1, 30),
         ("overall_timeout", 1, 60),
-        ("inbox_seconds", 1, 600),
     ]:
         if not low <= cfg[k] <= high:
             raise ValueError(f"配置超出范围 {k}")

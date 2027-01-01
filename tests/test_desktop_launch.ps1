@@ -7,13 +7,13 @@ $exe="$d\TestClient.exe"
 try {
     & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$exe" "$PSScriptRoot\CodexTestClient.cs"
     if ($LASTEXITCODE) { throw 'Compilation failed' }
-    foreach ($name in 'StartCodex','StartClaude') {
+    foreach ($name in 'StartCodex','StartClaude','StartAntigravity') {
         foreach ($value in $null,'http://127.0.0.1:7897') {
             $env:ALL_PROXY=$env:HTTPS_PROXY=$env:HTTP_PROXY=$value
             $env:NO_PROXY='*'
             # The registered MSIX alias is covered separately in test_codex_identity.
-            $p=if ($name -eq 'StartCodex') {
-                $arg=$job.GetMethod('CodexArgument',$flags).Invoke($null,@(21981))
+            $p=if ($name -ne 'StartClaude') {
+                $arg=$job.GetMethod(($name.Substring(5)+'Argument'),$flags).Invoke($null,@(21981))
                 $job.GetMethod('StartWithProxy',$flags).Invoke($null,@($exe,$arg,$d,21981))
             } else { $job.GetMethod($name,$flags).Invoke($null,@($exe,21981)) }
             try {
@@ -22,7 +22,7 @@ try {
             } finally { $p.Dispose() }
         }
     }
-    'Both explicit GUI launches passed with conflicting and unset proxy environments'
+    'Three explicit GUI launches passed with conflicting and unset proxy environments'
 } finally {
     [IO.File]::Delete($exe)
     [IO.Directory]::Delete($d)

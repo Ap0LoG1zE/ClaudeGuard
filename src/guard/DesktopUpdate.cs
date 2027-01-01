@@ -215,17 +215,30 @@ try {
 [IO.File]::Delete($backup)
 exit 0
 ";
+        // Pass only compressed policy data, never node credentials or a script file.
+        internal static string ServicePayload(TransparentConfig cfg)
+        {
+            var bytes = TransparentDesktop.Utf8.GetBytes(TransparentDesktop.Rules(cfg));
+            using (var buffer = new MemoryStream())
+            {
+                using (var zip = new System.IO.Compression.GZipStream(buffer, System.IO.Compression.CompressionMode.Compress, true))
+                    zip.Write(bytes, 0, bytes.Length);
+                return "$buf=[IO.MemoryStream]::new()\n$gz=[IO.Compression.GZipStream]::new([IO.MemoryStream]::new([Convert]::FromBase64String('" +
+                    Convert.ToBase64String(buffer.ToArray()) + "')),[IO.Compression.CompressionMode]::Decompress)\n" +
+                    "$gz.CopyTo($buf)\n$gz.Dispose()\n$replacement=$buf.ToArray()\n$buf.Dispose()\n";
+            }
+        }
+
         internal static string InitialScript(TransparentConfig cfg)
         {
             if (!IsManaged(cfg.Desktop)) throw new InvalidDataException("请先安装正式版 Claude Desktop。");
-            string rules = Convert.ToBase64String(TransparentDesktop.Utf8.GetBytes(TransparentDesktop.Rules(cfg)));
-            return CheckRegistration(cfg.Desktop) + CodexPackage.Check(cfg) + LocateService + @"
+            return CheckRegistration(cfg.Desktop) + CodexPackage.Check(cfg) + ServicePayload(cfg) + LocateService + @"
 if ($service.State -ne 'Stopped' -or (Test-Path -LiteralPath $file)) {exit 15}
 if ((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint) {exit 15}
 " + InstallLocks + @"
 $tmp=$file+'.'+[Guid]::NewGuid().ToString('N')
 try {
-    [IO.File]::WriteAllBytes($tmp,[Convert]::FromBase64String('" + rules + @"'))
+    [IO.File]::WriteAllBytes($tmp,$replacement)
     [IO.File]::Move($tmp,$file)
 } finally { [IO.File]::Delete($tmp) }
 Start-Service ProxiFyreService
@@ -275,9 +288,8 @@ exit 0
             if (!IsManaged(cfg.Desktop)) throw new InvalidDataException("Desktop 安装位置不受支持。");
             string hash;
             using (var sha = SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(original)).Replace("-", "");
-            string policy = Convert.ToBase64String(TransparentDesktop.Utf8.GetBytes(TransparentDesktop.Rules(cfg)));
-            return CheckRegistration(cfg.Desktop) + CodexPackage.Check(cfg) + "$expected='" + hash + "'\r\n$replacement=[Convert]::FromBase64String('" +
-                policy + "')\r\n" + CheckService + InstallLocks + SwapPolicy;
+            return CheckRegistration(cfg.Desktop) + CodexPackage.Check(cfg) + "$expected='" + hash + "'\r\n" +
+                ServicePayload(cfg) + CheckService + InstallLocks + SwapPolicy;
         }
 
         void Synchronize(TransparentConfig next, byte[] original)
@@ -331,7 +343,8 @@ exit 0
             else VerifyLocks(cfg);
             return "已核实常驻出站封锁。Claude Desktop 已覆盖，Codex " +
                 (cfg.ProtectCodex ? "已覆盖" : "未选择") + "，Claude Code " +
-                (cfg.ProtectClaudeCode ? "已覆盖" : "未选择") + "。未启动代理或目标程序。";
+                (cfg.ProtectClaudeCode ? "已覆盖" : "未选择") + "，Antigravity " +
+                (cfg.ProtectAntigravity ? "已覆盖" : "未选择") + "。未启动代理或目标程序。";
         }
 
         static void Elevate(string script)
@@ -424,7 +437,7 @@ exit 0
         }
 
         internal TransparentConfig Refresh(TransparentConfig current, CancellationToken token, IProgress<string> progress,
-            out TransparentSession prepared, bool knownPathChange)
+            out TransparentSession prepared, bool knownPathChange, string inspectedSource, string[] verifiedPaths)
         {
             prepared = null;
             if (!IsManaged(current.Desktop))
@@ -453,17 +466,26 @@ exit 0
             bool inventory = IsManaged(current.Desktop) && CodexPackage.DiscoveryRequired(current);
             token.ThrowIfCancellationRequested();
             int discoveryTimeout = inventory ? 45000 : (includeLocks ? 30000 : 15000);
-            string discovered = TransparentSession.Execute(Shell, Options +
-                Encode(BuildDiscoveryScript(current, inventory, includeLocks)), discoveryTimeout, "");
-            string registered, extraEncoded;
-            string[] prefetchedLocks;
-            ParseDiscoveryResult(discovered, includeLocks, out registered, out extraEncoded, out prefetchedLocks);
+            string registered, extraEncoded = null;
+            string[] prefetchedLocks = null;
+            // Reuse only the registration and signed inventory from this startup.
+            // Locks are read on demand, and both elevation and final audit check paths again.
+            bool reuse = verifiedPaths != null && source == inspectedSource && !File.Exists(marker) &&
+                File.Exists(current.Desktop) && verifiedPaths.All(File.Exists);
+            if (reuse) registered = current.Desktop;
+            else
+            {
+                string discovered = TransparentSession.Execute(Shell, Options +
+                    Encode(BuildDiscoveryScript(current, inventory, includeLocks)), discoveryTimeout, "");
+                ParseDiscoveryResult(discovered, includeLocks, out registered, out extraEncoded, out prefetchedLocks);
+            }
             if (!IsManaged(registered)) throw new InvalidDataException("无法核对 Desktop 安装位置。");
-            timing("discovery combined extras=" + (inventory ? 1 : 0) + " locks=" + (includeLocks ? 1 : 0));
+            timing(reuse ? "discovery reused" : "discovery combined extras=" + (inventory ? 1 : 0) + " locks=" + (includeLocks ? 1 : 0));
             bool changed = !String.Equals(current.Desktop, registered, StringComparison.OrdinalIgnoreCase);
             string rewritten = changed ? Rewrite(source, registered) : source;
             var next = changed ? TransparentConfig.Parse(rewritten) : current;
-            if (inventory) CodexPackage.ApplyDiscovery(next, extraEncoded);
+            if (reuse) CodexPackage.ApplyInventory(next, verifiedPaths);
+            else if (inventory) CodexPackage.ApplyDiscovery(next, extraEncoded);
             else CodexPackage.Discover(next);
             timing("rewrite-inventory");
             string rules = TransparentDesktop.Rules(next);

@@ -10,7 +10,6 @@ namespace ClaudeGuard
 {
     public class TrayContext : ApplicationContext
     {
-        private readonly GuardConfig cfg;
         private readonly NotifyIcon icon;
         private readonly ContextMenuStrip menu;
         private readonly ToolStripMenuItem statusItem;
@@ -25,9 +24,9 @@ namespace ClaudeGuard
         private void ProxyStatus(string text, bool error)
         {
             if (quitting) return;
-            if (text.StartsWith("Codex 启动失败。"))
+            if (text.StartsWith("Codex 启动失败。") || text.StartsWith("Antigravity 启动失败。"))
             {
-                icon.ShowBalloonTip(10000, "ClaudeGuard · Codex", text, ToolTipIcon.Warning);
+                icon.ShowBalloonTip(10000, "ClaudeGuard · " + text.Split(' ')[0], text, ToolTipIcon.Warning);
                 return;
             }
             if (TransparentSession.IsPrompt(text))
@@ -60,11 +59,12 @@ namespace ClaudeGuard
             }
         }
 
-        EventWaitHandle launchClaude, launchCodex;
-        internal void SetLaunchEvents(EventWaitHandle claude, EventWaitHandle codex)
+        EventWaitHandle launchClaude, launchCodex, launchAg;
+        internal void SetLaunchEvents(EventWaitHandle claude, EventWaitHandle codex, EventWaitHandle ag)
         {
             launchClaude = claude;
             launchCodex = codex;
+            launchAg = ag;
         }
 
         internal void QueueStartup()
@@ -72,9 +72,8 @@ namespace ClaudeGuard
             ui.Post(delegate { if (!quitting) transparent.Start(); },null);
         }
 
-        public TrayContext(GuardConfig config, EventWaitHandle show)
+        public TrayContext(EventWaitHandle show)
         {
-            cfg = config;
             ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
             showWindow = show;
             iconGreen = MakeIcon(Color.FromArgb(34, 197, 94));
@@ -86,21 +85,12 @@ namespace ClaudeGuard
             menu.Items.Add(statusItem);
             transparent = new TransparentTray(menu, ProxyStatus, ui);
             menu.Items.Add(new ToolStripSeparator());
-            var tools = new ToolStripMenuItem("上传工具");
-            menu.Items.Add(tools);
-            tools.DropDownItems.Add("清理文件…", null, delegate { ChooseFiles(); });
-            tools.DropDownItems.Add("清理文件夹…", null, delegate { ChooseFolder(); });
-            tools.DropDownItems.Add(new ToolStripSeparator());
-            tools.DropDownItems.Add("打开安全上传区", null, delegate { OpenFolder(SanitizerRunner.Cleaned); });
-            tools.DropDownItems.Add("打开收件箱", null, delegate { OpenFolder(SanitizerRunner.Inbox); });
-            tools.DropDownItems.Add("打开隔离区", null, delegate { OpenFolder(SanitizerRunner.Quarantine); });
             AddItem("运行日志", delegate { OpenLog(); });
             menu.Items.Add(new ToolStripSeparator());
             AddItem("退出 ClaudeGuard", delegate { ExitGuard(); });
             if (!SystemInformation.HighContrast)
             {
                 new TrayMenuRenderer(menu, statusItem);
-                new TrayMenuRenderer((ToolStripDropDownMenu)tools.DropDown, null);
             }
             icon = new NotifyIcon();
             icon.Icon = iconGray;
@@ -114,6 +104,7 @@ namespace ClaudeGuard
                 if (!quitting)
                 {
                     if (launchClaude != null && launchClaude.WaitOne(0)) transparent.QueueShortcut(false);
+                    if (launchAg != null && launchAg.WaitOne(0)) transparent.QueueAntigravity();
                     if (launchCodex != null && launchCodex.WaitOne(0)) transparent.QueueShortcut(true);
                 }
                 if (!quitting && showWindow.WaitOne(0)) transparent.Start();
@@ -217,58 +208,17 @@ namespace ClaudeGuard
         private void OpenFolder(string path)
         {
             Directory.CreateDirectory(path);
-            try { System.Diagnostics.Process.Start("explorer.exe", SanitizerRunner.Quote(path)); } catch (Exception ex) { GuardLog.Write("open folder: " + ex.Message); }
+            try { System.Diagnostics.Process.Start("explorer.exe", "\"" + path + "\""); } catch (Exception ex) { GuardLog.Write("open folder: " + ex.Message); }
         }
 
         private void OpenLog()
         {
             try
             {
-                if (File.Exists(GuardPaths.LogFile)) System.Diagnostics.Process.Start("explorer.exe", "/select," + SanitizerRunner.Quote(GuardPaths.LogFile));
+                if (File.Exists(GuardPaths.LogFile)) System.Diagnostics.Process.Start("explorer.exe", "/select," + "\"" + GuardPaths.LogFile + "\"");
                 else OpenFolder(Path.GetDirectoryName(GuardPaths.LogFile));
             }
             catch { OpenFolder(GuardPaths.AppData); }
-        }
-
-        private void ChooseFiles()
-        {
-            using (OpenFileDialog dlg = new OpenFileDialog())
-            {
-                dlg.Title = "选择要清理元数据后上传给 Claude 的文件";
-                dlg.Multiselect = true;
-                dlg.CheckFileExists = true;
-                if (dlg.ShowDialog() != DialogResult.OK) return;
-                string[] files = dlg.FileNames;
-                Thread t = new Thread(delegate()
-                {
-                    string msg;
-                    try { msg = SanitizerRunner.RunManual(cfg, files); }
-                    catch (Exception ex) { msg = "清理失败: " + ex.Message; }
-                    ui.Post(delegate { MessageBox.Show(msg, "ClaudeGuard 元数据清理", MessageBoxButtons.OK, MessageBoxIcon.Information); OpenFolder(SanitizerRunner.Cleaned); }, null);
-                });
-                t.IsBackground = true;
-                t.Start();
-            }
-        }
-
-        private void ChooseFolder()
-        {
-            using (FolderBrowserDialog dlg = new FolderBrowserDialog())
-            {
-                dlg.Description = "选择要清理元数据后上传给 Claude 的文件夹";
-                dlg.ShowNewFolderButton = false;
-                if (dlg.ShowDialog() != DialogResult.OK) return;
-                string folder = dlg.SelectedPath;
-                Thread t = new Thread(delegate()
-                {
-                    string msg;
-                    try { msg = SanitizerRunner.RunManual(cfg, new string[] { folder }); }
-                    catch (Exception ex) { msg = "清理失败: " + ex.Message; }
-                    ui.Post(delegate { MessageBox.Show(msg, "ClaudeGuard 元数据清理", MessageBoxButtons.OK, MessageBoxIcon.Information); OpenFolder(SanitizerRunner.Cleaned); }, null);
-                });
-                t.IsBackground = true;
-                t.Start();
-            }
         }
 
         private void ExitGuard()
