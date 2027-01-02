@@ -5,7 +5,7 @@
 <h1 align="center">ClaudeGuard</h1>
 
 <p align="center">
-  <a href="https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.4.1"><img alt="Release v0.4.1" src="https://img.shields.io/badge/release-v0.4.1-66ad37"></a>
+  <a href="https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.4.2"><img alt="Release v0.4.2" src="https://img.shields.io/badge/release-v0.4.2-66ad37"></a>
   <img alt="Windows 10 / 11 x64" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-3375d6">
   <img alt="C# .NET Framework" src="https://img.shields.io/badge/C%23-.NET%20Framework-7353b6">
   <a href="LICENSE"><img alt="GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-9854a1"></a>
@@ -22,8 +22,8 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.4.1/ClaudeGuard-0.4.1-win-x64-Setup.exe">下载 Windows 安装包</a></strong> ·
-  <a href="https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.4.1">SHA-256</a> ·
+  <strong><a href="https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.4.2/ClaudeGuard-0.4.2-win-x64-Setup.exe">下载 Windows 安装包</a></strong> ·
+  <a href="https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.4.2">SHA-256</a> ·
   <a href="https://github.com/Ap0LoG1zE/ClaudeGuard/tree/linux/ubuntu/ubuntu">Ubuntu 版</a>
 </p>
 
