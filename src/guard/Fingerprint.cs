@@ -36,8 +36,8 @@ namespace ClaudeGuard
     public class FingerprintReport
     {
         public bool available;
-        public string model = "FuckClaude CN weights (static replica)";
-        public string source = "https://github.com/LinXiaoTao/FuckClaude";
+        public string model = "Static regional environment checks";
+        public string source = "Local Windows settings and Edge profile";
         public string method = "static: Edge profile policy + Windows registry/fonts; no browser";
         public int total;
         public string band = "low";
@@ -48,9 +48,7 @@ namespace ClaudeGuard
         public string error = "";
     }
 
-    // Static re-implementation of LinXiaoTao/FuckClaude's CN-region weight table.
-    // Scoring weights, language/timezone rules and font lists follow that project's
-    // public configuration. It does not run a browser.
+    // Evaluate local settings without launching a browser.
     public static class FingerprintChecker
     {
         public const string WebRtcUnverified = "unverified";
@@ -422,15 +420,14 @@ namespace ClaudeGuard
                 ? "WebRTC is not live-tested; score uses Edge Preferences.webrtc policy."
                 : "Edge WebRTC preferences are missing, unreadable or incomplete; the check is unverified and startup is blocked.");
 
-            // These two are UA-derived in the original. On this Windows Edge profile they
-            // match no CN browser/device pattern; recorded explicitly instead of reading a browser.
+            // Browser and device values assume Edge on a Windows desktop.
             Add(r, "cnBrowser", "国产浏览器", "none detected (Edge on Windows, static)", 0, 8,
                 "static: assumes Microsoft Edge on Windows");
             Add(r, "deviceVendor", "设备厂牌", "none detected (Windows PC, static)", 0, 6,
                 "static: assumes Windows desktop");
 
             Add(r, "emoji", "Emoji", "Microsoft style", 0.4, 3,
-                "static: Windows UA => FuckClaude scoreEmojiVendor Microsoft 0.4");
+                "static: assumes Microsoft emoji on Windows (0.4)");
 
             int total = 0;
             foreach (FingerprintSignal s in r.signals) total += s.contribution;
