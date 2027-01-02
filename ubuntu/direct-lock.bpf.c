@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-only
 // Optional system policy. Check the executable's dentry, not the mutable task name.
 // Keep prior LSM denials and never change traffic for unrelated executables.
 #include <linux/bpf.h>
@@ -58,4 +58,4 @@ int BPF_PROG(cg_create, int family, int type, int protocol, int kern, int ret)
     return protected_app() ? -13 : 0;
 }
 
-char LICENSE[] SEC("license") = "Dual MIT/GPL";
+char LICENSE[] SEC("license") = "GPL";

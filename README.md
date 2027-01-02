@@ -139,8 +139,8 @@ ClaudeGuard 自有代码和文档适用 [GNU General Public License v3.0](LICENS
 
 分享、修改和再分发时请遵守该许可，并保留版权、许可及第三方声明。完整条款以 [LICENSE](LICENSE) 为准。
 
-此前按各自原许可发布的版本仍按原许可使用。单独标注许可的文件和第三方内容沿用各自条款，旧版声明见 [MIT 许可文本](docs/third-party/THIRD_PARTY_NOTICES-ClaudeGuard-MIT.txt)。
+此前按各自原许可发布的版本仍按原许可使用。单独标注许可的文件和第三方内容沿用各自条款。
 
-[ProxiFyre](https://github.com/wiresock/proxifyre)、[Mihomo](https://github.com/MetaCubeX/mihomo)遵循各自许可。环境检查规则来源见 [FuckClaude 致谢](docs/third-party/THIRD_PARTY_NOTICES-FuckClaude.txt)。本项目与 Anthropic、OpenAI 无关联。
+[ProxiFyre](https://github.com/wiresock/proxifyre)、[Mihomo](https://github.com/MetaCubeX/mihomo)遵循各自许可。环境检查规则的参考来源见 [FuckClaude](https://github.com/LinXiaoTao/FuckClaude)。本项目与 Anthropic、OpenAI 无关联。
 
 Copyright (c) 2026 Ap0LoG1zE

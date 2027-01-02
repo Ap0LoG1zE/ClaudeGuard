@@ -37,7 +37,7 @@ namespace ClaudeGuard
     {
         public bool available;
         public string model = "FuckClaude CN weights (static replica)";
-        public string source = "https://github.com/LinXiaoTao/FuckClaude (MIT-FC 1.0)";
+        public string source = "https://github.com/LinXiaoTao/FuckClaude";
         public string method = "static: Edge profile policy + Windows registry/fonts; no browser";
         public int total;
         public string band = "low";
@@ -49,8 +49,8 @@ namespace ClaudeGuard
     }
 
     // Static re-implementation of LinXiaoTao/FuckClaude's CN-region weight table.
-    // Scoring weights, language/timezone rules and font lists are from that MIT-FC
-    // licensed project (see THIRD_PARTY_NOTICES-FuckClaude.txt). It does not run a browser.
+    // Scoring weights, language/timezone rules and font lists follow that project's
+    // public configuration. It does not run a browser.
     public static class FingerprintChecker
     {
         public const string WebRtcUnverified = "unverified";

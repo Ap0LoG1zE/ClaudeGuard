@@ -1,4 +1,4 @@
-"""Static diagnostics adapted from Fingerprint.cs. See THIRD_PARTY_NOTICES-FuckClaude.txt."""
+"""Static diagnostics adapted from Fingerprint.cs."""
 
 import datetime
 import json

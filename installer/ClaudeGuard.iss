@@ -56,7 +56,6 @@ Source: "{tmp}\settings.json"; DestDir: "{app}\runtime"; Flags: external onlyifd
 Source: "{tmp}\config.json"; DestDir: "{app}\runtime"; Flags: external onlyifdoesntexist uninsneveruninstall
 Source: "..\README.md"; DestDir: "{app}"
 Source: "..\LICENSE"; DestDir: "{app}"
-Source: "..\docs\third-party\THIRD_PARTY_NOTICES-*.txt"; DestDir: "{app}\docs\third-party"
 Source: "..\docs\WINDOWS_TRANSPARENT.md"; DestDir: "{app}\docs"
 Source: "..\docs\TROUBLESHOOTING.md"; DestDir: "{app}\docs"
 Source: "..\scripts\watch-desktop-proxy.ps1"; DestDir: "{app}\scripts"

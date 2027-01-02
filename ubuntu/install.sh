@@ -8,7 +8,7 @@ cfg="$HOME/.config/claude-guard"
 for tool in cc bwrap curl notify-send python3; do command -v "$tool" >/dev/null; done
 mkdir -p "$base" "$cfg" "$apps" "$HOME/.local/bin"
 cc -Wall -Wextra -O2 restrict.c -o "$base/restrict"
-cp -r bridge.py strict_node.py stack.py signals.py tray.py icons ../docs/third-party/THIRD_PARTY_NOTICES-*.txt config.example.json health.py supervisor.py guard.py probe.py ../LICENSE "$base/"
+cp -r bridge.py strict_node.py stack.py signals.py tray.py icons config.example.json health.py supervisor.py guard.py probe.py ../LICENSE "$base/"
 if [[ ! -e "$cfg/config.json" ]]; then cp config.example.json "$cfg/config.json"; fi
 cat > "$HOME/.local/bin/claude-guard" <<'EOF'
 #!/bin/bash
