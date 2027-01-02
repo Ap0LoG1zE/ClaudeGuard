@@ -1,6 +1,6 @@
 interface:
-  display_name: "Claude 干净环境配置"
-  short_description: "配置 Windows Claude 专用代理，核验环境、版本和防火墙直连封锁"
-  default_prompt: "使用 $claude-local-env 检查 Claude 干净环境，实测防火墙覆盖并报告未验证项。"
+  display_name: "ClaudeGuard 网络防护"
+  short_description: "配置 Windows 应用专用代理，验证防火墙和回环规则"
+  default_prompt: "使用 $claude-local-env 检查 ClaudeGuard 网络防护，验证规则覆盖并报告未测项。"
 policy:
   allow_implicit_invocation: false

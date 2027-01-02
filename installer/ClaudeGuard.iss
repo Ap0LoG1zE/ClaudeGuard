@@ -55,6 +55,8 @@ Source: "{tmp}\mihomo.exe"; DestDir: "{app}\Mihomo-B"; Flags: external ignorever
 Source: "{tmp}\settings.json"; DestDir: "{app}\runtime"; Flags: external onlyifdoesntexist uninsneveruninstall
 Source: "{tmp}\config.json"; DestDir: "{app}\runtime"; Flags: external onlyifdoesntexist uninsneveruninstall
 Source: "..\README.md"; DestDir: "{app}"
+Source: "..\CHANGELOG.md"; DestDir: "{app}"
+Source: "..\assets\claudeguard.png"; DestDir: "{app}\assets"
 Source: "..\LICENSE"; DestDir: "{app}"
 Source: "..\docs\WINDOWS_TRANSPARENT.md"; DestDir: "{app}\docs"
 Source: "..\docs\TROUBLESHOOTING.md"; DestDir: "{app}\docs"
