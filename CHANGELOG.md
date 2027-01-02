@@ -4,7 +4,7 @@
 
 - 新版 Claude Code 在签名和防护规则核验完成前禁止运行，避免更新后短暂直连。
 - 修复防火墙监测持续占用更多内存的问题。
-- 精简安装、网络防护和维护指南。Ubuntu 版在 [linux/ubuntu](https://github.com/Ap0LoG1zE/ClaudeGuard/tree/linux/ubuntu/ubuntu) 分支维护。
+- 精简安装、网络防护和维护指南。Ubuntu 版在 [ubuntu](https://github.com/Ap0LoG1zE/ClaudeGuard/tree/main/ubuntu) 目录维护。
 - 仓库许可改为 [GPL-3.0](LICENSE)。已发布版本和第三方组件沿用各自许可。
 
 ## 0.4.1

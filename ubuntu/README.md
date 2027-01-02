@@ -186,4 +186,4 @@ systemctl --user stop region-claude-menu.service
 
 卸载前先正常退出受保护应用，撤销已启用的管理员规则。用户安装运行 `./ubuntu/uninstall.sh`。DEB 安装先停止用户服务，再执行 `sudo apt remove claude-guard` 和 `systemctl --user daemon-reload`。配置、上传目录、报告与日志均保留。
 
-应用图标使用 [Fuck Claude 网站原始 SVG](https://fuck-claude.vercel.app/favicon.svg)，授权说明见 [MIT-FC](../THIRD_PARTY_NOTICES-FuckClaude.txt)。托盘在网络异常、检查中或已停止时会改用对应的状态图标。
+应用图标使用 [Fuck Claude 网站原始 SVG](https://fuck-claude.vercel.app/favicon.svg)，授权说明见 [MIT-FC](third-party/THIRD_PARTY_NOTICES-FuckClaude.txt)。托盘在网络异常、检查中或已停止时会改用对应的状态图标。
