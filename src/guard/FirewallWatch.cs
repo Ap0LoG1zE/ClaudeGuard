@@ -125,7 +125,8 @@ namespace ClaudeGuard
                 dynamic rule = null;
                 try { rule = store.Item(pair.Key); }
                 catch (Exception) { throw new InvalidDataException("已核实的常驻封锁规则缺失或不可读取。"); }
-                if (rule == null) throw new InvalidDataException("已核实的常驻封锁规则缺失。");
+                // Compare as object: a dynamic comparison rebinds for every new COM wrapper and leaks binder symbols.
+                if ((object)rule == null) throw new InvalidDataException("已核实的常驻封锁规则缺失。");
                 if (!Convert.ToBoolean(rule.Enabled)) throw new InvalidDataException("常驻封锁规则已被禁用。");
                 if (Convert.ToInt32(rule.Direction) != 2 || Convert.ToInt32(rule.Action) != 0)
                     throw new InvalidDataException("常驻封锁规则不再是出站阻止。");
