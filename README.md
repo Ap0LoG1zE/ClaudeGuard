@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="docs/WINDOWS_TRANSPARENT.md">配置指南</a> ·
-  <a href="skills/claude-local-env/SKILL.md">交给 Claude 配置</a> ·
+  <a href="skills/claude-local-env/SKILL.md">交给你的Agent配置</a> ·
   <a href="docs/TROUBLESHOOTING.md">故障排查</a>
 </p>
 
