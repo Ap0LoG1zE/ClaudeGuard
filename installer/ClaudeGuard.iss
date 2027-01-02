@@ -77,6 +77,9 @@ Name: "{#LinkDir}\Codex (Guard)"; Filename: "{app}\ClaudeGuard.exe"; Parameters:
 Name: "{userprograms}\ClaudeGuard"; Filename: "{app}\ClaudeGuard.exe"; WorkingDir: "{app}"
 Name: "{userdesktop}\ClaudeGuard"; Filename: "{app}\ClaudeGuard.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 #endif
+[UninstallRun]
+Filename: "{app}\ClaudeGuard.exe"; Parameters: "--remove-code-gate"; Flags: runhidden; RunOnceId: "RemoveCodeGate"
+
 [Code]
 const
   ServiceKey = 'SYSTEM\CurrentControlSet\Services\ProxiFyreService';

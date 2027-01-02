@@ -28,7 +28,8 @@ ClaudeGuard 为指定应用启动独立的 Mihomo，通过 ProxiFyre 转发流�
 | 应用 | 生效范围 |
 | --- | --- |
 | Claude Desktop、Codex | 防火墙按程序路径阻止直连。Windows 筛选平台（WFP）限制新连接只访问指定的 `127.0.0.1` 端口。程序包身份规则对本机所有用户生效，更新后同一程序包的新路径也受保护。 |
-| Claude Code、无程序包身份的辅助进程 | 依赖已同步的路径规则。应用更新后需要复核新路径。 |
+| Claude Code | 依赖已同步的路径规则。新版本默认禁止运行，Guard 核验签名并补齐规则后放行。 |
+| 无程序包身份的其他辅助进程 | 依赖已同步的路径规则。应用更新后需要复核新路径。 |
 | Antigravity | 主程序和内置辅助程序使用防火墙。保留本机动态端口，不限制其他本机代理。先完全退出旧实例，再从 Guard 启动。 |
 
 从原图标打开 Claude 或 Codex 后，如果提示「等待退出」，请保存工作并完全退出该应用。Guard 确认退出后会带代理参数重开一次。其他浏览器、系统 DNS 和外部服务代发的请求不在上述保证范围内。
@@ -42,6 +43,8 @@ ClaudeGuard 为指定应用启动独立的 Mihomo，通过 ProxiFyre 转发流�
 ## 升级与卸载
 
 升级前保存工作并退出 Guard，重新安装到原目录。安装程序保留现有的两个配置文件。重启 Guard 后授权同步并[复核规则](../skills/claude-local-env/references/commands.md)。
+
+新版 Claude Code 的运行限制写在其安装目录的权限中，退出 Guard 后仍然有效。更新后如果 Claude Code 无法启动，请打开 Guard 等待核验。卸载时自动解除，也可运行 `.\ClaudeGuard.exe --remove-code-gate` 手动解除。
 
 退出或卸载不会自动解除常驻封锁。如需撤销 WFP 限制，先退出 Guard，在卸载前从安装目录用管理员 PowerShell 运行 `.\ClaudeGuard.exe --remove-loopback`。再次启动 Guard 会重新安装规则。
 

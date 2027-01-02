@@ -201,7 +201,7 @@ namespace ClaudeGuard
                         // A disappearing CLI during a package update already invalidates
                         // the fast path. Go straight to discovery once, then back off on errors.
                         if (!skipProbe && running != null && (!File.Exists(running.Desktop) ||
-                            Array.Exists(running.ExtraPaths, path => !File.Exists(path))))
+                            Array.Exists(running.ExtraPaths, path => !File.Exists(path)) || CodeGate.RefreshNeeded(running)))
                         {
                             refreshRequired = true;
                             GuardLog.Write("Refresh: " + e.Message);

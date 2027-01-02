@@ -12,7 +12,7 @@ namespace ClaudeGuard
         static readonly string Apps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
         static readonly string Cli = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             @"OpenAI\Codex\bin");
-        static readonly string Code = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        internal static readonly string Code = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             @"Claude-Data\claude_pzs8sxrjxfjjc\claude-code");
         static readonly Regex Root = new Regex(@"\A" + Regex.Escape(Apps) +
             @"\\OpenAI\.Codex_([0-9]{1,5}(?:\.[0-9]{1,5}){3})_x64__2p2nqsd0c76g0\z", Options);

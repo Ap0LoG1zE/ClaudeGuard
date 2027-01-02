@@ -239,6 +239,8 @@ $s.ProcessId
         {
             if (firewallWatch != null) firewallWatch.EnsureHealthy();
             if (!File.Exists(cfg.Desktop)) throw new InvalidDataException("Claude Desktop 安装路径已变更，正在重新检查。");
+            // Command-line checks have no progress sink and must stay read-only.
+            if (progress != null && CodeGate.Pending(cfg)) throw new InvalidDataException("发现新版 Claude Code，核验完成前暂不允许运行。");
             string missing = cfg.ExtraPaths.FirstOrDefault(p => !File.Exists(p));
             if (missing != null) throw new InvalidDataException(TransparentJob.TargetName(missing) + " 安装路径已变更，正在重新检查。");
             if (!ServiceRunning() || File.GetLastWriteTimeUtc(policy) != modified)
@@ -603,6 +605,7 @@ $s.ProcessId
                             throw new InvalidDataException("启动期间应用或配置发生变化，正在重新检查。");
                         if (region != null) ExitVerification.Save(ExitVerification.Location, cfg.NodeKey, region);
                         if (!quickProxy) stamp.Save(StartupStamp.Location);
+                        CodeGate.Sync(cfg);
                         ClientPause.Restore(cfg);
                         Supervise(engine);
                     }
