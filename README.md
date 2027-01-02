@@ -23,7 +23,6 @@
 
 <p align="center">
   <strong><a href="https://github.com/Ap0LoG1zE/ClaudeGuard/releases/download/v0.4.2/ClaudeGuard-0.4.2-win-x64-Setup.exe">下载 Windows 安装包</a></strong> ·
-  <a href="https://github.com/Ap0LoG1zE/ClaudeGuard/releases/tag/v0.4.2">SHA-256</a> ·
   <a href="https://github.com/Ap0LoG1zE/ClaudeGuard/tree/main/ubuntu">Ubuntu 版</a>
 </p>
 
