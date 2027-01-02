@@ -1,0 +1,7 @@
+#!/bin/sh
+# Existing and new windows use the same controlled launch path.
+# Always use the guard from this installation.
+case "$0" in
+    /usr/lib/claude-guard/*) exec /usr/bin/claude-guard desktop "$@" ;;
+    *) exec "$HOME/.local/bin/claude-guard" desktop "$@" ;;
+esac
