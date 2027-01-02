@@ -135,13 +135,11 @@ powershell -NoProfile -File tests/test_startup_alignment.ps1
 
 ## 使用许可
 
-**个人可以免费使用、修改和分享。禁止商用。** ClaudeGuard 自有代码和文档适用[《ClaudeGuard 非商业许可 1.0》](LICENSE)。
+ClaudeGuard 自有代码和文档适用 [GNU General Public License v3.0](LICENSE)。
 
-- **分享时**，请附上完整许可、版权和第三方声明。改过的地方要注明，原有使用限制也要保留。
-- 倒卖软件、收费代装或托管、捆绑付费产品、用于公司业务或替客户做付费项目。这些都算商用，即使软件本身免费也不允许。
-- **使用 AI 工具**时，个人可以为自己的非商业项目选择工具。许可第 2 节对 Anthropic 及相关主体另有限制。
+分享、修改和再分发时请遵守该许可，并保留版权、许可及第三方声明。完整条款以 [LICENSE](LICENSE) 为准。
 
-此前按 [MIT](docs/third-party/THIRD_PARTY_NOTICES-ClaudeGuard-MIT.txt) 发布的版本仍按原许可使用。单独标注许可的文件和第三方内容沿用各自条款。
+此前按各自原许可发布的版本仍按原许可使用。单独标注许可的文件和第三方内容沿用各自条款，旧版声明见 [MIT 许可文本](docs/third-party/THIRD_PARTY_NOTICES-ClaudeGuard-MIT.txt)。
 
 [ProxiFyre](https://github.com/wiresock/proxifyre)、[Mihomo](https://github.com/MetaCubeX/mihomo)遵循各自许可。环境检查规则来源见 [FuckClaude 致谢](docs/third-party/THIRD_PARTY_NOTICES-FuckClaude.txt)。本项目与 Anthropic、OpenAI 无关联。
 
